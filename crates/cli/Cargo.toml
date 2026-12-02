@@ -1,9 +1,10 @@
 [package]
-name = "novel-cli"
+name = "novel"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 description = "Command-line interface for the Novel static documentation site generator."
+readme = "../../README.md"
 license.workspace = true
 repository.workspace = true
 

@@ -1552,7 +1552,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "novel-cli"
+name = "novel"
 version = "0.7.0"
 dependencies = [
  "anyhow",

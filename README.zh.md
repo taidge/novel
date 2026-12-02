@@ -18,12 +18,13 @@ Novel 能够在毫秒级时间内将一个 Markdown 文件夹转换为精美的�
 
 ## 安装
 
-Novel 要求 Rust 1.96 或更高版本。crates.io 上的 `novel-cli` 名称属于另一个项目,
-因此请从本项目的 GitHub 仓库安装 CLI:
+使用 Rust 1.96 或更高版本，从 crates.io 安装 Novel CLI：
 
 ```bash
-cargo install --git https://github.com/taidge/novel --locked novel-cli
+cargo install novel --locked
 ```
+
+从 0.7.0 起，`novel` 包提供静态站点生成器 CLI。0.6.0 版提供的是早期的 AI 客户端库。在 Rust 应用中嵌入站点生成器时，请依赖 `novel-core`。
 
 ## 快速开始
 
