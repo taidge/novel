@@ -34,7 +34,6 @@ tokio-stream = { version = "0.1", features = ["sync"] }
 # File system
 walkdir = "2"
 notify = "9"
-globset = "0.4"
 
 # Web server
 salvo = { version = "1.2.1", default-features = false, features = ["http1", "server", "serve-static", "sse"] }

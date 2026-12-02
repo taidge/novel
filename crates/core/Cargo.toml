@@ -34,7 +34,6 @@ rayon = { workspace = true }
 tempfile = "3"
 slug = { workspace = true }
 regex = { workspace = true }
-globset = { workspace = true }
 rust-embed = { workspace = true }
 tera = { workspace = true, optional = true }
 tera-contrib = { version = "0.3", optional = true, features = ["date", "filesize_format", "json", "rand", "regex", "slug", "urlencode"] }
