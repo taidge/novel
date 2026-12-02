@@ -3,9 +3,10 @@
 //!
 //! Gated behind the `images` cargo feature.
 
+use std::path::Path;
+
 use anyhow::Result;
 use novel_shared::config::ImagesConfig;
-use std::path::Path;
 
 #[cfg(feature = "images")]
 const SUPPORTED_EXTS: &[&str] = &["jpg", "jpeg", "png", "webp"];

@@ -31,22 +31,22 @@ pub(crate) mod taxonomy;
 pub(crate) mod typst_processor;
 pub(crate) mod util;
 
-use anyhow::Result;
-use novel_shared::config::{LocaleConfig, SiteConfig, VersionConfig, VersioningConfig};
-use novel_shared::{NavItem, PageData, SidebarItem, VersionLink};
-use plugin::{BuiltSiteView, Plugin, PluginRegistry};
-use rust_embed::Embed;
 use std::collections::HashMap;
 use std::marker::PhantomData;
 use std::path::{Path, PathBuf};
-use tracing::info;
 
+use anyhow::Result;
 use builder::{build_pages, route_to_file_path};
+use novel_shared::config::{LocaleConfig, SiteConfig, VersionConfig, VersioningConfig};
+use novel_shared::{NavItem, PageData, SidebarItem, VersionLink};
+use plugin::{BuiltSiteView, Plugin, PluginRegistry};
 use post_process::{ListPage, TermsPage};
+use rust_embed::Embed;
 use scope::RenderScope;
 use search::generate_search_index;
 use source::{DirSource, DocsSource, EmbedSource};
 use template::TemplateEngine;
+use tracing::info;
 
 /// Clean the configured output, coordinating with any concurrent publication.
 pub fn clean_output(config: &SiteConfig, project_root: &Path) -> Result<()> {
@@ -85,7 +85,7 @@ pub trait Novel {
 ///
 /// **Standalone (with `novel.toml`)**
 /// ```no_run
-/// use novel_core::{Novel, DirNovel};
+/// use novel_core::{DirNovel, Novel};
 /// let site = DirNovel::load(".")?.build()?;
 /// site.write_to("dist")?;
 /// # Ok::<(), anyhow::Error>(())
@@ -93,10 +93,8 @@ pub trait Novel {
 ///
 /// **As a library**
 /// ```no_run
-/// use novel_core::{Novel, DirNovel};
-/// let site = DirNovel::new("docs")
-///     .title("My API Docs")
-///     .build()?;
+/// use novel_core::{DirNovel, Novel};
+/// let site = DirNovel::new("docs").title("My API Docs").build()?;
 ///
 /// if let Some(page) = site.page("/guide/intro") {
 ///     let html = site.render_page(page)?;

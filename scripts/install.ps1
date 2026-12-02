@@ -4,7 +4,7 @@
 #   irm https://raw.githubusercontent.com/taidge/novel/main/scripts/install.ps1 | iex
 #
 # Environment variables:
-#   $env:NOVEL_VERSION   Pin a specific version (e.g. "v0.1.0"). Default: latest.
+#   $env:NOVEL_VERSION   Pin a specific version (e.g. "v0.7.0"). Default: latest.
 #   $env:NOVEL_DIR       Install directory. Default: $HOME\.novel\bin.
 #   $env:NOVEL_REPO      Override the GitHub repo. Default: taidge/novel.
 

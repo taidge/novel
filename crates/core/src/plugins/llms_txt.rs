@@ -1,9 +1,11 @@
-use crate::plugin::{BuiltSiteView, Plugin};
-use crate::util::strip_html_tags;
+use std::path::{Path, PathBuf};
+
 use gray_matter::Matter;
 use gray_matter::engine::YAML;
 use novel_shared::PageData;
-use std::path::{Path, PathBuf};
+
+use crate::plugin::{BuiltSiteView, Plugin};
+use crate::util::strip_html_tags;
 
 pub struct LlmsTxtPlugin;
 
@@ -248,10 +250,12 @@ fn escape_markdown_link_text(s: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use std::collections::HashMap;
+
     use novel_shared::config::SiteConfig;
     use novel_shared::{FrontMatter, PageData, RouteMeta};
-    use std::collections::HashMap;
+
+    use super::*;
 
     fn page(route_path: &str, relative_path: &str, title: &str) -> PageData {
         PageData {

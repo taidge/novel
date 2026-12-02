@@ -1,10 +1,12 @@
+use std::path::{Path, PathBuf};
+
+use novel_shared::NavItem;
+use novel_shared::config::{LocaleConfig, SiteConfig, VersionConfig};
+
 use crate::{
     combine_route_prefixes, config_for_locale, is_current_version, normalize_route_prefix,
     version_dir, version_route_prefix,
 };
-use novel_shared::NavItem;
-use novel_shared::config::{LocaleConfig, SiteConfig, VersionConfig};
-use std::path::{Path, PathBuf};
 
 pub(crate) struct BuildScope<'a> {
     pub root: PathBuf,

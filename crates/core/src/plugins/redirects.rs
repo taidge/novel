@@ -1,6 +1,7 @@
+use std::path::{Component, Path};
+
 use crate::plugin::{BuiltSiteView, Plugin};
 use crate::util::html_escape;
-use std::path::{Component, Path};
 
 pub struct RedirectsPlugin;
 

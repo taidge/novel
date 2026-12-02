@@ -4,10 +4,11 @@ mod minijinja_engine;
 #[cfg(feature = "tera")]
 mod tera_engine;
 
+use std::path::{Path, PathBuf};
+
 use novel_shared::config::SiteConfig;
 use novel_shared::{NavItem, PageData, SidebarItem, TocItem};
 use serde::Serialize;
-use std::path::{Path, PathBuf};
 
 use crate::error::{NovelError, NovelResult};
 use crate::pagination::Paginator;
@@ -428,9 +429,10 @@ fn markdown_url(config: &SiteConfig, page: &PageData) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use std::fs;
     use std::time::{SystemTime, UNIX_EPOCH};
+
+    use super::*;
 
     struct TestProject {
         root: PathBuf,

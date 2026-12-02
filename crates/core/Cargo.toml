@@ -10,7 +10,7 @@ repository.workspace = true
 [features]
 default = []
 salvo = ["dep:salvo"]
-tera = ["dep:tera"]
+tera = ["dep:tera", "dep:tera-contrib"]
 handlebars = ["dep:handlebars"]
 sass = ["dep:grass"]
 images = ["dep:image"]
@@ -18,7 +18,7 @@ images = ["dep:image"]
 [dependencies]
 time = { workspace = true }
 salvo = { workspace = true, optional = true }
-novel-shared = { version = "0.1.0", path = "../shared" }
+novel-shared = { version = "0.7.0", path = "../shared" }
 serde = { workspace = true }
 serde_json = { workspace = true }
 pulldown-cmark = { workspace = true }
@@ -34,9 +34,9 @@ rayon = { workspace = true }
 tempfile = "3"
 slug = { workspace = true }
 regex = { workspace = true }
-globset = { workspace = true }
 rust-embed = { workspace = true }
 tera = { workspace = true, optional = true }
+tera-contrib = { version = "0.3", optional = true, features = ["date", "filesize_format", "json", "rand", "regex", "slug", "urlencode"] }
 handlebars = { workspace = true, optional = true }
 toml = { workspace = true }
 grass = { workspace = true, optional = true }

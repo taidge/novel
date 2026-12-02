@@ -1,7 +1,9 @@
+use std::sync::LazyLock;
+
+use regex::Regex;
+
 use crate::plugin::ContainerDirective;
 use crate::util::html_escape;
-use regex::Regex;
-use std::sync::LazyLock;
 
 // Compile-time regex constants. `open_re` has to stay dynamic because the
 // directive set depends on plugins, but the others are fixed.

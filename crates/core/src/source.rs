@@ -1,8 +1,10 @@
-use crate::error::NovelResult;
-use rust_embed::Embed;
 use std::marker::PhantomData;
 use std::path::PathBuf;
+
+use rust_embed::Embed;
 use walkdir::WalkDir;
+
+use crate::error::NovelResult;
 
 /// Abstraction over documentation file sources.
 ///

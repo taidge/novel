@@ -1,6 +1,7 @@
+use std::path::Path;
+
 use handlebars::Handlebars;
 use rust_embed::Embed;
-use std::path::Path;
 
 use super::{RenderContext, TemplateRenderer};
 use crate::error::{NovelError, NovelResult};

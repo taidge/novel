@@ -1,6 +1,8 @@
-use crate::plugin::{BuiltSiteView, Plugin};
-use novel_shared::PageData;
 use std::collections::BTreeSet;
+
+use novel_shared::PageData;
+
+use crate::plugin::{BuiltSiteView, Plugin};
 
 pub struct FeedPlugin;
 

@@ -271,6 +271,8 @@ template_engine = "tera"        # 或 "handlebars" 或 "minijinja"(默认)
 
 每种引擎都有自己的一套内置模板,分别位于 `crates/core/templates_tera/` 和 `crates/core/templates_hbs/`。你项目 `templates/` 文件夹中的覆盖必须使用与你所选引擎匹配的语法。
 
+Novel 0.7 使用 MiniJinja 3 和 Tera 2。升级时请使用所选引擎检查自定义模板。Tera 渲染器已注册旧主题常用的日期、URL 编码和 JSON 过滤器。
+
 ## 7. 自定义资源(CSS / JS)
 
 默认的样式表和 JS 被编译到二进制中,名为 `style.css` 和 `main.js`,并在每次构建时写入 `<output_dir>/assets/`。你有三种方式来附加额外资源:

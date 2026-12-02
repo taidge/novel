@@ -2,10 +2,12 @@
 //! JSON value keyed by file stem (and subdirectory). Made available to
 //! templates via `site_data` in the render context.
 
-use crate::error::{NovelError, NovelResult};
-use serde_json::{Map, Value};
 use std::path::Path;
+
+use serde_json::{Map, Value};
 use walkdir::WalkDir;
+
+use crate::error::{NovelError, NovelResult};
 
 /// Load all data files under `<docs_root>/data/`. Returns a JSON object
 /// where keys are file stems (subdirectories nest deeper).
@@ -85,10 +87,11 @@ fn insert_nested(map: &mut Map<String, Value>, keys: &[String], value: Value) {
 
 #[cfg(test)]
 mod tests {
-    use super::load_data;
     use std::fs;
     use std::path::PathBuf;
     use std::time::{SystemTime, UNIX_EPOCH};
+
+    use super::load_data;
 
     struct TestDocs {
         root: PathBuf,

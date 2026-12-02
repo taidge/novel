@@ -1,3 +1,7 @@
+use std::collections::HashMap;
+use std::path::Path;
+use std::sync::LazyLock;
+
 use anyhow::Result;
 use gray_matter::Matter;
 use gray_matter::engine::YAML;
@@ -5,9 +9,6 @@ use novel_shared::{FrontMatter, PageData, RouteMeta, TocItem};
 use pulldown_cmark::{CodeBlockKind, CowStr, Event, Options, Parser, Tag, TagEnd, html};
 use regex::Regex;
 use slug::slugify;
-use std::collections::HashMap;
-use std::path::Path;
-use std::sync::LazyLock;
 
 use super::container::preprocess_containers;
 use super::file_embed::{parse_file_embed, read_embedded_file};
@@ -656,8 +657,9 @@ pub fn collect_internal_links(html: &str) -> Vec<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use novel_shared::RouteMeta;
+
+    use super::*;
 
     fn route() -> RouteMeta {
         RouteMeta {

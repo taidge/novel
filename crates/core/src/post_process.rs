@@ -3,13 +3,13 @@
 //! After pages are parsed and their content is ready, this module does the
 //! work that only makes sense when all pages are known:
 //!
-//! - Assign a collection name to each entry whose path sits under a known
-//!   `_collection.toml` and inherit that collection's default layout.
+//! - Assign a collection name to each entry whose path sits under a known `_collection.toml` and
+//!   inherit that collection's default layout.
 //! - Filter out drafts / future / expired pages based on the site config.
-//! - Build virtual list pages for each collection, series, and date archive
-//!   (year + year/month), each with its own paginator.
-//! - Build a taxonomy inverted index and emit per-term list pages plus an
-//!   overview ("terms cloud") page per taxonomy.
+//! - Build virtual list pages for each collection, series, and date archive (year + year/month),
+//!   each with its own paginator.
+//! - Build a taxonomy inverted index and emit per-term list pages plus an overview ("terms cloud")
+//!   page per taxonomy.
 //!
 //! The result is the (possibly filtered) vector of real pages plus two
 //! vectors of virtual list / term-overview pages that `BuiltSite` stores and
@@ -17,17 +17,17 @@
 //!
 //! Extracted from `lib.rs` in T-CODE-1.
 
-use novel_shared::PageData;
-use novel_shared::config::SiteConfig;
-use slug::slugify;
 use std::cmp::Reverse;
 use std::collections::HashMap;
 
+use novel_shared::PageData;
+use novel_shared::config::SiteConfig;
+use slug::slugify;
+
 use crate::content::{self, Collection};
 use crate::pagination::{self, PageRef, Paginator};
-use crate::taxonomy;
 use crate::template::TermSummary;
-use crate::util;
+use crate::{taxonomy, util};
 
 /// A virtual list page (collection / term / series / archive, paginated).
 pub(crate) struct ListPage {

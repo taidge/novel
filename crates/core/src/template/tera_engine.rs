@@ -1,6 +1,7 @@
-use rust_embed::Embed;
 use std::error::Error as _;
 use std::path::Path;
+
+use rust_embed::Embed;
 use tera::Tera;
 
 use super::{RenderContext, TemplateRenderer};
@@ -21,14 +22,28 @@ pub struct TeraRenderer {
 impl TeraRenderer {
     pub fn new(project_root: Option<&Path>, base: &str) -> NovelResult<Self> {
         let mut tera = Tera::default();
+        // Tera 2 ships these formerly built-in helpers in tera-contrib.
+        tera.register_filter("date", tera_contrib::dates::date);
+        tera.register_filter(
+            "filesizeformat",
+            tera_contrib::filesize_format::filesize_format,
+        );
+        tera.register_filter("json_encode", tera_contrib::json::json_encode);
+        tera.register_filter("slugify", tera_contrib::slug::slug);
+        tera.register_filter("striptags", tera_contrib::regex::striptags);
+        tera.register_filter("urlencode", tera_contrib::urlencode::urlencode);
+        tera.register_filter(
+            "urlencode_strict",
+            tera_contrib::urlencode::urlencode_strict,
+        );
+        tera.register_function("now", tera_contrib::dates::now);
+        tera.register_function("get_random", tera_contrib::rand::get_random);
+
         let base = base.to_string();
         tera.register_filter(
             "route_url",
-            move |value: &tera::Value, _: &std::collections::HashMap<String, tera::Value>| {
-                Ok(tera::Value::String(crate::util::join_base_path(
-                    &base,
-                    value.as_str().unwrap_or_default(),
-                )))
+            move |value: &str, _: tera::Kwargs, _: &tera::State| {
+                crate::util::join_base_path(&base, value)
             },
         );
 

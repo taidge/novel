@@ -1,7 +1,8 @@
+use std::path::PathBuf;
+
 use anyhow::Result;
 use clap::{Parser, Subcommand};
 use novel_core::Novel;
-use std::path::PathBuf;
 use tracing::info;
 
 mod check;

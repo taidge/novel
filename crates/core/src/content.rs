@@ -5,11 +5,13 @@
 //! filterable (drafts/future/expiry), sortable, and can be paginated into a
 //! list page.
 
-use crate::error::{NovelError, NovelResult};
-use crate::source::DocsSource;
+use std::collections::HashMap;
+
 use novel_shared::PageData;
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+
+use crate::error::{NovelError, NovelResult};
+use crate::source::DocsSource;
 
 /// Per-collection configuration loaded from `<collection>/_collection.toml`.
 #[derive(Debug, Clone, Serialize, Deserialize)]

@@ -1,8 +1,9 @@
+use std::collections::HashMap;
+use std::path::Path;
+
 use novel_shared::config::SiteConfig;
 use novel_shared::{NavItem, PageData, PageLink, SidebarItem};
 use rayon::prelude::*;
-use std::collections::HashMap;
-use std::path::Path;
 use tracing::info;
 
 use crate::error::{NovelError, NovelResult};
@@ -13,8 +14,7 @@ use crate::routing::scan_routes;
 use crate::sidebar::{generate_nav, generate_sidebar};
 use crate::source::DocsSource;
 use crate::typst_processor::TypstProcessor;
-use crate::util::safe_join_relative;
-use crate::util::strip_html_tags;
+use crate::util::{safe_join_relative, strip_html_tags};
 
 /// Internal build result
 pub(crate) struct BuildResult {
@@ -400,8 +400,9 @@ fn title_case(s: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::route_to_file_path;
     use std::path::Path;
+
+    use super::route_to_file_path;
 
     #[test]
     fn route_to_file_path_rejects_parent_segments() {

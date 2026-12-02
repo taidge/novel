@@ -1,7 +1,8 @@
+use std::path::{Component, Path, PathBuf};
+
 use minijinja::{Environment, Error as MiniJinjaError, ErrorKind, Value};
 use novel_shared::config::SiteConfig;
 use rust_embed::Embed;
-use std::path::{Component, Path, PathBuf};
 
 use super::{RenderContext, TemplateRenderer};
 use crate::error::{NovelError, NovelResult};
@@ -185,8 +186,7 @@ impl TemplateRenderer for MiniJinjaRenderer {
             .env
             .get_template(template_name)
             .map_err(|e| NovelError::Template(e.to_string()))?;
-        let value = minijinja::Value::from_serialize(ctx);
-        tmpl.render(value)
+        tmpl.render(minijinja::value::Serde(ctx))
             .map_err(|e| NovelError::Template(e.to_string()))
     }
 }

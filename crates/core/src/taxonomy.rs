@@ -1,9 +1,10 @@
 //! Taxonomy collection: tags / categories / arbitrary terms.
 
+use std::collections::{BTreeMap, HashMap};
+
 use novel_shared::PageData;
 use novel_shared::config::TaxonomyConfig;
 use slug::slugify;
-use std::collections::{BTreeMap, HashMap};
 
 /// `term -> Vec<page_index>` for one taxonomy.
 #[derive(Debug, Clone, Default)]

@@ -1,6 +1,8 @@
+use std::collections::HashSet;
+use std::path::Path;
+
 use anyhow::Result;
 use novel_core::Novel;
-use std::{collections::HashSet, path::Path};
 use tracing::{info, warn};
 
 pub fn run_check(project_root: &Path) -> Result<()> {
