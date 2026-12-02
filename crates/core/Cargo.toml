@@ -6,7 +6,6 @@ rust-version.workspace = true
 description = "Core static site generation engine for Novel."
 license.workspace = true
 repository.workspace = true
-homepage.workspace = true
 
 [features]
 default = []

@@ -9,7 +9,7 @@ description: 安装 Novel、创建项目并构建你的第一个文档站点。
 
 ## 安装
 
-Novel 要求 Rust 1.94 或更高版本。crates.io 上的 `novel-cli` 名称属于另一个项目,
+Novel 要求 Rust 1.96 或更高版本。crates.io 上的 `novel-cli` 名称属于另一个项目,
 因此请从本项目的 GitHub 仓库安装 CLI:
 
 ```bash

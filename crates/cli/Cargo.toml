@@ -6,7 +6,6 @@ rust-version.workspace = true
 description = "Command-line interface for the Novel static documentation site generator."
 license.workspace = true
 repository.workspace = true
-homepage.workspace = true
 
 [[bin]]
 name = "novel"
