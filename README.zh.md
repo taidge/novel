@@ -91,7 +91,7 @@ Novel 可以直接嵌入到你自己的 Rust 应用中。
 
 ```toml
 [dependencies]
-novel-core = { path = "path/to/novel/crates/core" }
+novel-core = "0.7"
 ```
 
 仅需三行即可构建并写入磁盘：

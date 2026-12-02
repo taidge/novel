@@ -91,7 +91,7 @@ Novel can be embedded directly into your own Rust application.
 
 ```toml
 [dependencies]
-novel-core = { path = "path/to/novel/crates/core" }
+novel-core = "0.7"
 ```
 
 Build a site and write it to disk in three lines:
