@@ -5,13 +5,15 @@ mod minijinja_engine;
 mod tera_engine;
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
-use novel_shared::config::SiteConfig;
-use novel_shared::{NavItem, PageData, SidebarItem, TocItem};
 use serde::Serialize;
 
+use crate::config::SiteConfig;
 use crate::error::{NovelError, NovelResult};
-use crate::pagination::Paginator;
+use crate::model::navigation::{NavItem, SidebarItem};
+use crate::model::page::{PageData, TocItem};
+pub use crate::pagination::{PageRef, Paginator};
 use crate::plugin::Plugin;
 use crate::{CSS_CONTENT, JS_CONTENT};
 
@@ -134,7 +136,8 @@ pub struct RenderContext<'a> {
 
 /// Trait for pluggable template engine backends.
 ///
-/// Implement this trait to add support for a new template language.
+/// Pass an implementation to [`DirNovel::with_renderer`](crate::DirNovel::with_renderer)
+/// or [`EmbedNovel::with_renderer`](crate::EmbedNovel::with_renderer) to render a site.
 /// The renderer receives a template name and a serializable context,
 /// and must return the rendered HTML string.
 ///
@@ -147,7 +150,7 @@ pub trait TemplateRenderer: Send + Sync {
 
 /// HTML template engine — public API wrapping a pluggable [`TemplateRenderer`].
 pub struct TemplateEngine {
-    renderer: Box<dyn TemplateRenderer>,
+    renderer: Arc<dyn TemplateRenderer>,
     project_root: Option<PathBuf>,
     css_filename: String,
     js_filename: String,
@@ -166,17 +169,29 @@ impl TemplateEngine {
         plugins: &[Box<dyn Plugin>],
         config: &SiteConfig,
     ) -> NovelResult<Self> {
-        let renderer: Box<dyn TemplateRenderer> = match config.template_engine.as_str() {
-            "minijinja" | "" => Box::new(minijinja_engine::MiniJinjaRenderer::new(
+        Self::for_build(project_root, plugins, config, None)
+    }
+
+    pub(crate) fn for_build(
+        project_root: Option<&Path>,
+        plugins: &[Box<dyn Plugin>],
+        config: &SiteConfig,
+        custom: Option<Arc<dyn TemplateRenderer>>,
+    ) -> NovelResult<Self> {
+        let renderer: Arc<dyn TemplateRenderer> = match (custom, config.template_engine.as_str()) {
+            (Some(renderer), _) => renderer,
+            (None, "minijinja" | "") => Arc::new(minijinja_engine::MiniJinjaRenderer::new(
                 project_root,
                 plugins,
                 config,
             )?),
             #[cfg(feature = "tera")]
-            "tera" => Box::new(tera_engine::TeraRenderer::new(project_root, &config.base)?),
+            (None, "tera") => Arc::new(tera_engine::TeraRenderer::new(project_root, &config.base)?),
             #[cfg(feature = "handlebars")]
-            "handlebars" => Box::new(handlebars_engine::HandlebarsRenderer::new(project_root)?),
-            other => {
+            (None, "handlebars") => {
+                Arc::new(handlebars_engine::HandlebarsRenderer::new(project_root)?)
+            }
+            (None, other) => {
                 // `cfg` attributes on `vec!` elements are stable and avoid
                 // both the `useless_vec` warning (which fires if we build
                 // the list from a single-element vec) and the
@@ -211,8 +226,7 @@ impl TemplateEngine {
         // Load data files from <project_root>/<docs_root>/data/ if available.
         let site_data = match project_root {
             Some(root) => {
-                let docs_root = config
-                    .docs_root_checked(root)
+                let docs_root = crate::project::docs_root(config, root)
                     .map_err(|e| NovelError::Config(e.to_string()))?;
                 crate::data::load_data(&docs_root)?
             }
@@ -345,19 +359,19 @@ impl TemplateEngine {
         nav: &[NavItem],
         sidebar: &[SidebarItem],
     ) -> NovelResult<String> {
-        let edit_url = config.theme.edit_url.as_ref().map(|pattern| {
-            format!(
-                "{}{}",
-                pattern.trim_end_matches('/'),
-                page.route.relative_path
-            )
-        });
-
         let mut ctx = self.base_context(config, nav);
         ctx.page = Some(page);
         ctx.sidebar = sidebar;
         ctx.toc = &page.toc;
-        ctx.edit_url = edit_url;
+        if let Some(base) = &config.theme.edit_url
+            && !page.route.relative_path.is_empty()
+        {
+            ctx.edit_url = Some(format!(
+                "{}/{}",
+                base.trim_end_matches('/'),
+                page.route.relative_path
+            ));
+        }
         ctx.markdown_url = markdown_url(config, page);
         self.renderer.render("doc.html", &ctx)
     }
@@ -506,11 +520,11 @@ mod tests {
     }
 
     #[cfg(any(feature = "tera", feature = "handlebars"))]
-    fn home_page_with_feature(url: &str) -> novel_shared::PageData {
+    fn home_page_with_feature(url: &str) -> crate::model::page::PageData {
         serde_json::from_value(serde_json::json!({
             "route": {
                 "route_path": "/",
-                "absolute_path": "index.md",
+                "absolute_path": null,
                 "relative_path": "index.md",
                 "page_name": "index"
             },

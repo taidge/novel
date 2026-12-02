@@ -11,8 +11,34 @@ Novel can run standalone as a CLI, or be embedded as a library in your own Rust 
 
 ```toml title="Cargo.toml"
 [dependencies]
-novel-core = "0.7"
+novel-core = "0.8"
 ```
+
+## Upgrading from 0.7
+
+The `novel` CLI keeps its install command. Rust applications and plugins now use one library, `novel-core`. Upgrade plugins together with their host so both use the same trait and model types.
+
+| 0.7 import | 0.8 import or operation |
+| --- | --- |
+| `novel_shared::config::SiteConfig` | `novel_core::config::SiteConfig` |
+| `novel_shared::types::{FrontMatter, Hero}` | `novel_core::model::content::{FrontMatter, Hero}` |
+| `novel_shared::types::{PageData, RouteMeta, TocItem}` | `novel_core::model::page::{PageData, RouteMeta, TocItem}` |
+| `novel_shared::types::{NavItem, SidebarItem}` | `novel_core::model::navigation::{NavItem, SidebarItem}` |
+| `novel_shared::types::SearchIndexEntry` | `novel_core::model::search::SearchIndexEntry` |
+| Checked source/output paths on `SiteConfig` | `novel_core::project::{docs_root, output_dir, check_output_location}` |
+
+Editors and index readers can use these modules with `novel-core = { version = "0.8", default-features = false }`. Applications that built sites with defaults disabled in 0.7 need to enable `engine` or use the defaults in 0.8. `RouteMeta::relative_path` is the source key within the content scope. `absolute_path` is an `Option<PathBuf>` containing a disk path for filesystem sources. Embedded and virtual pages have no disk path.
+
+The lightweight model includes `model::content::CollectionConfig` for `_collection.toml`, `model::navigation::MetaEntry` for `_meta.json`, and `model::content::FrontMatter` for author metadata.
+
+### Plugin and renderer changes
+
+- `transform_html(&self, page: &ParsedPage) -> Option<String>` sees parsed source content. Read `page.content_html` and return `Some(html)` to replace it. Returning `None` keeps the current HTML.
+- `generate_pages(&self, input: &PageInputs<'_>) -> Vec<VirtualPage>` runs once per content scope. It receives visible source pages. Return a scope-local route such as `VirtualPage::new("/reference", "Reference", html)`. Novel applies publication rules, builds navigation and checks for route conflicts.
+- `on_page_built(&self, page: &PageData)` receives the final page after the whole site passes validation, including its navigation, translations and version links. Import `ParsedPage`, `PageInputs` and `VirtualPage` from `novel_core::plugin`.
+  Novel matches translations and versions by source key. Virtual pages have no source key and their translation and version lists are empty.
+- Call `.with_standard_plugins()` to use the CLI's output plugins in an embedded build. Use `.plugin(my_plugin)` for individual extensions.
+- Pass a `novel_core::template::TemplateRenderer` to `.with_renderer(renderer)` on either builder to select your own backend. Implementations receive `RenderContext<'_>` for regular pages, generated lists and error pages. `template::Paginator` and `template::PageRef` name the pagination types. `Plugin::register_template_helpers` extends the built-in MiniJinja backend.
 
 ## Quick Start
 
@@ -135,20 +161,22 @@ if let Some(xml) = site.feed_xml() {
 Here is a minimal example using Axum:
 
 ```rust title="server.rs"
+use std::sync::Arc;
+
 use axum::{Router, routing::get, extract::Path, response::Html};
 use novel_core::{DirNovel, Novel};
 
 #[tokio::main]
 async fn main() {
     // build once at startup
-    let site = DirNovel::new("docs")
+    let site = Arc::new(DirNovel::new("docs")
         .title("My App Docs")
         .build()
-        .expect("failed to build docs");
+        .expect("failed to build docs"));
 
     // serve pages
     let app = Router::new()
-        .route("/docs/*path", get(move |Path(path): Path<String>| {
+        .route("/docs/{*path}", get(move |Path(path): Path<String>| {
             let route = format!("/{}", path);
             let html = site.page(&route)
                 .and_then(|p| site.render_page(p).ok())
@@ -162,9 +190,6 @@ async fn main() {
 }
 ```
 
-::: tip
-The `BuiltSite` struct is `Send` but not `Sync` (due to the template engine). Wrap it in an `Arc<BuiltSite>` if you need shared access across handlers, or rebuild per-request for hot-reload scenarios.
-:::
 
 ### Direct Salvo integration
 
@@ -173,7 +198,7 @@ application:
 
 ```toml title="Cargo.toml"
 [dependencies]
-novel-core = { version = "0.7", features = ["salvo"] }
+novel-core = { version = "0.8", features = ["salvo"] }
 ```
 
 ```rust

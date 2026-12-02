@@ -1,0 +1,139 @@
+use std::path::Path;
+
+impl super::BuiltSite {
+    pub(super) fn validate(self) -> anyhow::Result<Self> {
+        let mut owners = std::collections::HashMap::new();
+        for (route, owner) in self
+            .pages
+            .iter()
+            .map(|p| {
+                let owner = if p.route.relative_path.is_empty() {
+                    &p.title
+                } else {
+                    &p.route.relative_path
+                };
+                (&p.route.route_path, owner)
+            })
+            .chain(self.list_pages.iter().map(|p| (&p.route_path, &p.title)))
+            .chain(self.terms_pages.iter().map(|p| (&p.route_path, &p.title)))
+        {
+            let output = crate::builder::route_to_file_path(Path::new(""), route)?;
+            if let Some(previous) = owners.insert(output.clone(), owner) {
+                anyhow::bail!(
+                    "Conflicting output {} for '{}' and '{}'",
+                    output.display(),
+                    previous,
+                    owner
+                );
+            }
+        }
+        for (file, route) in &self.static_assets {
+            if let Some(owner) = owners.insert(Path::new(route).to_path_buf(), file) {
+                anyhow::bail!("Conflicting output {route} for '{owner}' and static asset '{file}'");
+            }
+        }
+        if self.config.markdown.check_dead_links {
+            let missing = self.dead_links();
+            if !missing.is_empty() {
+                anyhow::bail!(
+                    "Found {} dead link(s): {}",
+                    missing.len(),
+                    missing.join("; ")
+                );
+            }
+        }
+        Ok(self)
+    }
+
+    /// Find broken internal content and navigation links against the final,
+    /// published routes, including generated collections, taxonomies and assets.
+    pub fn dead_links(&self) -> Vec<String> {
+        use std::collections::{BTreeSet, HashSet};
+        let mut routes: HashSet<String> = self
+            .pages
+            .iter()
+            .map(|p| p.route.route_path.as_str())
+            .chain(self.generated_route_paths())
+            .map(|route| route.trim_end_matches('/').to_string())
+            .collect();
+        if self.has_redirects {
+            routes.extend(
+                self.config
+                    .redirects
+                    .keys()
+                    .chain(self.pages.iter().flat_map(|p| &p.frontmatter.aliases))
+                    .map(|alias| alias.trim_end_matches('/').to_string()),
+            );
+        }
+        let assets: HashSet<String> = self
+            .static_assets
+            .iter()
+            .map(|(_, path)| format!("/{path}"))
+            .collect();
+        let base = crate::util::join_base_path(&self.config.base, "/");
+        let base = base.trim_end_matches('/');
+        let mut missing = BTreeSet::new();
+        let mut check = |reference: &str, owner: &str| {
+            if !reference.starts_with('/') || reference.starts_with("//") {
+                return;
+            }
+            let path = reference.split(['?', '#']).next().unwrap_or(reference);
+            let decoded = percent_encoding::percent_decode_str(path).decode_utf8_lossy();
+            let path = decoded.as_ref();
+            let local = path
+                .strip_prefix(base)
+                .filter(|rest| rest.is_empty() || rest.starts_with('/'))
+                .unwrap_or(path);
+            if local.is_empty()
+                || local == "/"
+                || routes.contains(local.trim_end_matches('/'))
+                || assets.contains(local)
+            {
+                return;
+            }
+            missing.insert(format!("{owner} -> {reference}"));
+        };
+        for page in &self.pages {
+            let owner = &page.route.route_path;
+            for link in crate::markdown::collect_internal_links(&page.content_html) {
+                check(&link, owner);
+            }
+            if let Some(hero) = &page.frontmatter.hero {
+                for action in hero.actions.iter().flatten() {
+                    check(&action.url, owner);
+                }
+            }
+            for feature in page.frontmatter.features.iter().flatten() {
+                if let Some(link) = &feature.url {
+                    check(link, owner);
+                }
+            }
+        }
+        if self.scopes.is_empty() {
+            for item in &self.nav {
+                check(&item.url, "navigation");
+            }
+        }
+        for scope in &self.scopes {
+            let owner = format!("navigation {}", scope.prefix);
+            for item in &scope.nav {
+                check(&item.url, &owner);
+            }
+        }
+        fn visit(items: &[crate::model::navigation::SidebarItem], check: &mut impl FnMut(&str)) {
+            for item in items {
+                match item {
+                    crate::model::navigation::SidebarItem::Link { url, .. } => check(url),
+                    crate::model::navigation::SidebarItem::Group { items, .. } => {
+                        visit(items, check)
+                    }
+                    crate::model::navigation::SidebarItem::Divider => {}
+                }
+            }
+        }
+        for (section, items) in &self.sidebar {
+            visit(items, &mut |url| check(url, section));
+        }
+        missing.into_iter().collect()
+    }
+}

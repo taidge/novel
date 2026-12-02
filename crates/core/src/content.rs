@@ -7,57 +7,10 @@
 
 use std::collections::HashMap;
 
-use novel_shared::PageData;
-use serde::{Deserialize, Serialize};
-
 use crate::error::{NovelError, NovelResult};
+use crate::model::content::{CollectionConfig, CollectionSortKey, SortOrder};
+use crate::model::page::PageData;
 use crate::source::DocsSource;
-
-/// Per-collection configuration loaded from `<collection>/_collection.toml`.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(default)]
-pub struct CollectionConfig {
-    /// Default layout for entries (e.g. "blog", "page")
-    pub layout: String,
-    /// Layout for the list (index) page
-    pub list_layout: String,
-    /// Sort key for entries.
-    pub sort_by: CollectionSortKey,
-    /// Sort direction for entries.
-    pub order: SortOrder,
-    /// Items per page. `None` means no pagination.
-    pub per_page: Option<usize>,
-    /// Whether this collection is published in the build
-    pub publish: bool,
-}
-
-#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum CollectionSortKey {
-    PublishedAt,
-    Weight,
-    Title,
-}
-
-#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum SortOrder {
-    Asc,
-    Desc,
-}
-
-impl Default for CollectionConfig {
-    fn default() -> Self {
-        Self {
-            layout: "blog".to_string(),
-            list_layout: "list".to_string(),
-            sort_by: CollectionSortKey::PublishedAt,
-            order: SortOrder::Desc,
-            per_page: None,
-            publish: true,
-        }
-    }
-}
 
 /// Discovered collection metadata. Keyed in the owning `HashMap` by the
 /// top-level directory name, which is why the name doesn't live here.
@@ -90,48 +43,32 @@ pub fn discover_collections(
     Ok(collections)
 }
 
-/// Returns the collection name a page belongs to (top-level directory of its
-/// relative path), if that directory is a registered collection.
-pub fn collection_for_page(
-    relative_path: &str,
-    collections: &HashMap<String, Collection>,
-) -> Option<String> {
-    let segments: Vec<&str> = relative_path.split('/').collect();
-    if segments.len() < 2 {
-        return None;
-    }
-    let top = segments[0];
-    if collections.contains_key(top) {
-        Some(top.to_string())
-    } else {
-        None
-    }
+/// Find the collection owning a local content route, including routes supplied by plugins.
+pub(crate) fn collection_for_page<'a>(
+    route: &str,
+    collections: &'a HashMap<String, Collection>,
+) -> Option<(&'a String, &'a Collection)> {
+    let (directory, _) = route.trim_start_matches('/').split_once('/')?;
+    collections.get_key_value(directory)
 }
 
-/// Select published content at a specific instant (date-only values use UTC).
-pub fn filter_pages(
-    pages: Vec<PageData>,
-    include_drafts: bool,
-    include_future: bool,
+/// Apply the publication policy to frontmatter using one clock for this build scope.
+pub(crate) fn is_published(
+    metadata: &crate::model::content::FrontMatter,
+    policy: &crate::config::ContentConfig,
     now: time::OffsetDateTime,
-) -> Vec<PageData> {
-    pages
-        .into_iter()
-        .filter(|page| {
-            let published = page
-                .published_at
-                .as_deref()
-                .and_then(crate::dates::timestamp);
-            let expires = page
-                .frontmatter
-                .expires_at
-                .as_deref()
-                .and_then(crate::dates::timestamp);
-            (include_drafts || !page.frontmatter.draft)
-                && (include_future || published.is_none_or(|date| date <= now))
-                && expires.is_none_or(|date| date > now)
-        })
-        .collect()
+) -> bool {
+    let published = metadata
+        .published_at
+        .as_deref()
+        .and_then(crate::dates::timestamp);
+    let expires = metadata
+        .expires_at
+        .as_deref()
+        .and_then(crate::dates::timestamp);
+    (policy.drafts || !metadata.draft)
+        && (policy.future || published.is_none_or(|date| date <= now))
+        && expires.is_none_or(|date| date > now)
 }
 
 /// Sort pages within a collection according to its config.

@@ -92,7 +92,7 @@ Novel can be embedded directly into your own Rust application.
 
 ```toml
 [dependencies]
-novel-core = "0.7"
+novel-core = "0.8"
 ```
 
 Build a site and write it to disk in three lines:
@@ -140,13 +140,20 @@ See [docs/en/guide/library.md](https://github.com/taidge/novel/blob/main/docs/en
 
 ## Workspace Layout
 
-Novel is a Cargo workspace with three crates:
+Novel publishes two packages on crates.io.
 
 | Package | Directory | Use |
 |---------|-----------|-----|
 | `novel` | `crates/cli` | Install the command-line site generator. |
 | `novel-core` | `crates/core` | Embed the build and rendering engine or implement plugins. |
-| `novel-shared` | `crates/shared` | Use site configuration, page and navigation types without the rendering engine. |
+
+For a config editor or search-index reader, use the library with the rendering engine disabled:
+
+```toml
+novel-core = { version = "0.8", default-features = false }
+```
+
+See the [0.8 migration guide](https://github.com/taidge/novel/blob/main/docs/en/guide/library.md#upgrading-from-07) for import paths and plugin changes.
 
 ## Documentation
 

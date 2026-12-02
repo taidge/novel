@@ -1,7 +1,6 @@
 use std::collections::BTreeSet;
 
-use novel_shared::PageData;
-
+use crate::model::page::PageData;
 use crate::plugin::{BuiltSiteView, Plugin};
 
 pub struct FeedPlugin;
@@ -37,7 +36,7 @@ impl Plugin for FeedPlugin {
     }
 }
 
-/// Generate a JSON Feed v1.1 (https://www.jsonfeed.org/version/1.1/) for the
+/// Generate a [JSON Feed v1.1](https://www.jsonfeed.org/version/1.1/) for the
 /// whole site. Returns `None` when `site_url` is not configured.
 pub fn generate_json_feed(site: &BuiltSiteView) -> Option<String> {
     let base_url = site.config.site_url.as_deref()?.trim_end_matches('/');

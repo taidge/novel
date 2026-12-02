@@ -1,7 +1,8 @@
 use anyhow::Result;
-use novel_shared::FrontMatter;
 use time::format_description::well_known::Rfc3339;
 use time::{OffsetDateTime, UtcOffset};
+
+use crate::model::content::FrontMatter;
 
 pub(crate) fn validate_frontmatter_dates(frontmatter: &FrontMatter, source: &str) -> Result<()> {
     validate_date_field("published_at", frontmatter.published_at.as_deref(), source)?;

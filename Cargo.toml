@@ -1,9 +1,9 @@
 [workspace]
 resolver = "3"
-members = ["crates/*", "examples/*"]
+members = ["crates/cli", "crates/core", "examples/*"]
 
 [workspace.package]
-version = "0.7.0"
+version = "0.8.0"
 edition = "2024"
 rust-version = "1.96"
 license = "Apache-2.0"
@@ -37,7 +37,7 @@ walkdir = "2"
 notify = "9"
 
 # Web server
-salvo = { version = "1.2.1", default-features = false, features = ["http1", "server", "serve-static", "sse"] }
+salvo = { version = "1.2.1", default-features = false, features = ["http1", "server", "serve-static"] }
 
 # Templating
 minijinja = { version = "3", features = ["json", "serde"] }

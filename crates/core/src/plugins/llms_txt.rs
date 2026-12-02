@@ -1,9 +1,7 @@
-use std::path::{Path, PathBuf};
-
 use gray_matter::Matter;
 use gray_matter::engine::YAML;
-use novel_shared::PageData;
 
+use crate::model::page::PageData;
 use crate::plugin::{BuiltSiteView, Plugin};
 use crate::util::strip_html_tags;
 
@@ -19,7 +17,7 @@ impl Plugin for LlmsTxtPlugin {
         let llms_full_txt = generate_llms_full_txt(site).into_bytes();
 
         vec![
-            ("llms.txt".to_string(), llms_txt.clone()),
+            ("llms.txt".to_string(), llms_txt),
             ("llms-full.txt".to_string(), llms_full_txt),
         ]
     }
@@ -102,7 +100,8 @@ pub fn generate_llms_full_txt(site: &BuiltSiteView) -> String {
             out.push_str(&format!("Updated: {}\n", one_line(date)));
         }
 
-        let body = page_source_markdown(site, page)
+        let body = read_markdown_source(site, page)
+            .map(|raw| markdown_without_frontmatter(&raw))
             .unwrap_or_else(|| strip_html_tags(&page.content_html))
             .trim()
             .to_string();
@@ -161,48 +160,19 @@ fn page_description(page: &PageData) -> String {
     truncate(&desc, 300)
 }
 
-pub(crate) fn page_source_markdown(site: &BuiltSiteView, page: &PageData) -> Option<String> {
-    let source_path = page_source_path(site, page)?;
-    if source_path.extension().and_then(|e| e.to_str()) != Some("md") {
+/// Read the physical Markdown source recorded by routing, within this site's docs root.
+pub(crate) fn read_markdown_source(site: &BuiltSiteView, page: &PageData) -> Option<String> {
+    let path = page.route.absolute_path.as_deref()?;
+    if path.extension()?.to_str()? != "md" {
         return None;
     }
 
-    let raw = std::fs::read_to_string(source_path).ok()?;
-    Some(markdown_without_frontmatter(&raw).trim().to_string())
-}
-
-pub(crate) fn page_source_path(site: &BuiltSiteView, page: &PageData) -> Option<PathBuf> {
-    if page.route.relative_path.is_empty() {
-        return None;
-    }
-
-    let project_root = site.project_root?;
-    let mut source_root = site.config.docs_root_checked(project_root).ok()?;
-
-    if let (Some(versions), Some(version_code)) =
-        (&site.config.versions, page.route.version.as_deref())
-        && let Some(version) = versions
-            .items
-            .iter()
-            .find(|version| version.code == version_code)
-    {
-        let dir = if version.dir.trim().is_empty() {
-            &version.code
-        } else {
-            &version.dir
-        };
-        source_root = crate::util::safe_join_relative(&source_root, Path::new(dir)).ok()?;
-    }
-
-    if let (Some(i18n), Some(locale_code)) = (&site.config.i18n, page.route.locale.as_deref()) {
-        let locale = i18n
-            .locales
-            .iter()
-            .find(|locale| locale.code == locale_code)?;
-        source_root = crate::util::safe_join_relative(&source_root, Path::new(&locale.dir)).ok()?;
-    }
-
-    crate::util::safe_join_relative(&source_root, Path::new(&page.route.relative_path)).ok()
+    let root =
+        std::path::absolute(crate::project::docs_root(site.config, site.project_root?).ok()?)
+            .ok()?;
+    let relative = path.strip_prefix(&root).ok()?;
+    let path = crate::util::safe_join_relative(&root, relative).ok()?;
+    std::fs::read_to_string(path).ok()
 }
 
 pub(crate) fn markdown_without_frontmatter(raw: &str) -> String {
@@ -251,17 +221,18 @@ fn escape_markdown_link_text(s: &str) -> String {
 #[cfg(test)]
 mod tests {
     use std::collections::HashMap;
-
-    use novel_shared::config::SiteConfig;
-    use novel_shared::{FrontMatter, PageData, RouteMeta};
+    use std::path::PathBuf;
 
     use super::*;
+    use crate::config::SiteConfig;
+    use crate::model::content::FrontMatter;
+    use crate::model::page::{PageData, RouteMeta};
 
     fn page(route_path: &str, relative_path: &str, title: &str) -> PageData {
         PageData {
             route: RouteMeta {
                 route_path: route_path.to_string(),
-                absolute_path: relative_path.to_string(),
+                absolute_path: None,
                 relative_path: relative_path.to_string(),
                 page_name: title.to_string(),
                 locale: None,
@@ -348,7 +319,7 @@ mod tests {
         let config = SiteConfig::default();
         let mut home = page("/", "index.md", "index");
         home.frontmatter.layout = Some("home".to_string());
-        home.frontmatter.hero = Some(novel_shared::Hero {
+        home.frontmatter.hero = Some(crate::model::content::Hero {
             name: "Novel".to_string(),
             text: None,
             tagline: Some("Fast documentation".to_string()),
@@ -387,7 +358,9 @@ mod tests {
             docs_dir: "docs".to_string(),
             ..SiteConfig::default()
         };
-        let pages = vec![page("/guide/intro", "guide/intro.md", "Intro")];
+        let mut intro = page("/guide/intro", "guide/intro.md", "Intro");
+        intro.route.absolute_path = Some(source.join("intro.md"));
+        let pages = vec![intro];
         let nav = Vec::new();
         let sidebar = HashMap::new();
         let site = BuiltSiteView {

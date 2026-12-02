@@ -1,3 +1,5 @@
+#![cfg(feature = "engine")]
+
 use std::fs;
 use std::path::Path;
 
@@ -21,6 +23,9 @@ base = "/handbook/"
 site_url = "https://site.invalid"
 [markdown]
 check_dead_links = true
+[markdown_mirror]
+enabled = true
+strip_frontmatter = false
 [taxonomies.tags]
 [i18n]
 default_locale = "en"
@@ -55,9 +60,15 @@ title = "本地手册"
     let site = DirNovel::load(root)
         .unwrap()
         .plugin(novel_core::plugins::FeedPlugin)
+        .plugin(novel_core::plugins::MarkdownMirrorPlugin)
         .build()
         .unwrap();
     let article = site.page("/zh/posts/one").unwrap();
+    assert_eq!(
+        article.route.absolute_path.as_deref(),
+        Some(root.join("docs/chinese/posts/one.md").as_path())
+    );
+    assert_eq!(article.route.relative_path, "posts/one.md");
     assert_eq!(article.frontmatter.layout.as_deref(), Some("blog"));
     assert!(article.content_html.contains("/zh/posts/two?q=1#two"));
     assert!(article.content_html.contains("/zh/posts/demo.svg"));
@@ -73,6 +84,11 @@ title = "本地手册"
     assert!(output.join("zh/posts/page/2/index.html").is_file());
     assert!(output.join("en/tags/rust/index.html").is_file());
     assert!(output.join("zh/posts/demo.svg").is_file());
+    let mirrored = fs::read_to_string(output.join("zh/posts/one.md")).unwrap();
+    assert_eq!(
+        mirrored,
+        fs::read_to_string(root.join("docs/chinese/posts/one.md")).unwrap()
+    );
     let feed = fs::read_to_string(output.join("zh/posts/feed.xml")).unwrap();
     assert!(feed.contains("中文文章") && !feed.contains("English article"));
 }

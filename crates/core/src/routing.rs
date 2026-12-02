@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use novel_shared::RouteMeta;
+use crate::model::page::RouteMeta;
 
 /// File extensions recognised as content pages.
 const CONTENT_EXTENSIONS: &[&str] = &[".md", ".typ"];
@@ -22,11 +22,13 @@ fn strip_content_extension(path: &str) -> &str {
 
 /// Scan the docs source and generate route metadata for all content files.
 ///
-/// This function is purely structural — it walks `source.list_files()` and
-/// constructs `RouteMeta` values. Source listing failures are surfaced
-/// upstream by the source impl itself, not here, so the return type is a
-/// plain `Vec` rather than a `Result`. (F8)
-pub(crate) fn scan_routes(files: &[String]) -> Vec<RouteMeta> {
+/// File keys stay relative to the source scope; only disk-backed routes have a
+/// physical path. Resolve a relative root once before scanning its files.
+pub(crate) fn scan_routes(
+    files: &[String],
+    source_root: Option<&Path>,
+) -> crate::error::NovelResult<Vec<RouteMeta>> {
+    let source_root = source_root.map(std::path::absolute).transpose()?;
     let mut routes = Vec::new();
 
     for file_path in files {
@@ -44,7 +46,7 @@ pub(crate) fn scan_routes(files: &[String]) -> Vec<RouteMeta> {
 
         routes.push(RouteMeta {
             route_path,
-            absolute_path: relative.clone(),
+            absolute_path: source_root.as_ref().map(|root| root.join(&relative)),
             relative_path: relative,
             page_name,
             locale: None,
@@ -55,7 +57,7 @@ pub(crate) fn scan_routes(files: &[String]) -> Vec<RouteMeta> {
     // Sort routes for deterministic output
     routes.sort_by(|a, b| a.route_path.cmp(&b.route_path));
 
-    routes
+    Ok(routes)
 }
 
 /// Convert a file path to a URL route path
@@ -99,7 +101,7 @@ pub(crate) fn static_asset_routes(
             matched = true;
             let local = local.to_string_lossy().replace('\\', "/");
             if crate::util::is_public_static_asset(&local) {
-                let route = crate::prefix_route(&scope.prefix, &format!("/{local}"));
+                let route = crate::scope::prefix_route(&scope.prefix, &format!("/{local}"));
                 routes.push((file.clone(), route.trim_start_matches('/').to_string()));
             }
         }
@@ -110,138 +112,26 @@ pub(crate) fn static_asset_routes(
     routes
 }
 
-impl crate::BuiltSite {
-    pub(crate) fn validate(self) -> anyhow::Result<Self> {
-        let mut owners = std::collections::HashMap::new();
-        for (route, owner) in self
-            .pages
-            .iter()
-            .map(|p| (&p.route.route_path, &p.route.relative_path))
-            .chain(self.list_pages.iter().map(|p| (&p.route_path, &p.title)))
-            .chain(self.terms_pages.iter().map(|p| (&p.route_path, &p.title)))
-        {
-            let output = crate::route_to_file_path(Path::new(""), route)?;
-            if let Some(previous) = owners.insert(output.clone(), owner) {
-                anyhow::bail!(
-                    "Conflicting output {} for '{}' and '{}'",
-                    output.display(),
-                    previous,
-                    owner
-                );
-            }
-        }
-        for (file, route) in &self.static_assets {
-            if let Some(owner) = owners.insert(Path::new(route).to_path_buf(), file) {
-                anyhow::bail!("Conflicting output {route} for '{owner}' and static asset '{file}'");
-            }
-        }
-        if self.config.markdown.check_dead_links {
-            let missing = self.dead_links();
-            if !missing.is_empty() {
-                anyhow::bail!(
-                    "Found {} dead link(s): {}",
-                    missing.len(),
-                    missing.join("; ")
-                );
-            }
-        }
-        Ok(self)
-    }
-
-    /// Find broken internal content and navigation links against the final,
-    /// published routes, including generated collections, taxonomies and assets.
-    pub fn dead_links(&self) -> Vec<String> {
-        use std::collections::{BTreeSet, HashSet};
-        let mut routes: HashSet<String> = self
-            .pages
-            .iter()
-            .map(|p| p.route.route_path.as_str())
-            .chain(self.generated_route_paths())
-            .map(|route| route.trim_end_matches('/').to_string())
-            .collect();
-        if self.has_redirects {
-            routes.extend(
-                self.config
-                    .redirects
-                    .keys()
-                    .chain(self.pages.iter().flat_map(|p| &p.frontmatter.aliases))
-                    .map(|alias| alias.trim_end_matches('/').to_string()),
-            );
-        }
-        let assets: HashSet<String> = self
-            .static_assets
-            .iter()
-            .map(|(_, path)| format!("/{path}"))
-            .collect();
-        let base = crate::util::join_base_path(&self.config.base, "/");
-        let base = base.trim_end_matches('/');
-        let mut missing = BTreeSet::new();
-        let mut check = |reference: &str, owner: &str| {
-            if !reference.starts_with('/') || reference.starts_with("//") {
-                return;
-            }
-            let path = reference.split(['?', '#']).next().unwrap_or(reference);
-            let decoded = percent_encoding::percent_decode_str(path).decode_utf8_lossy();
-            let path = decoded.as_ref();
-            let local = path
-                .strip_prefix(base)
-                .filter(|rest| rest.is_empty() || rest.starts_with('/'))
-                .unwrap_or(path);
-            if local.is_empty()
-                || local == "/"
-                || routes.contains(local.trim_end_matches('/'))
-                || assets.contains(local)
-            {
-                return;
-            }
-            missing.insert(format!("{owner} -> {reference}"));
-        };
-        for page in &self.pages {
-            let owner = &page.route.route_path;
-            for link in crate::markdown::collect_internal_links(&page.content_html) {
-                check(&link, owner);
-            }
-            if let Some(hero) = &page.frontmatter.hero {
-                for action in hero.actions.iter().flatten() {
-                    check(&action.url, owner);
-                }
-            }
-            for feature in page.frontmatter.features.iter().flatten() {
-                if let Some(link) = &feature.url {
-                    check(link, owner);
-                }
-            }
-        }
-        if self.scopes.is_empty() {
-            for item in &self.nav {
-                check(&item.url, "navigation");
-            }
-        }
-        for scope in &self.scopes {
-            let owner = format!("navigation {}", scope.prefix);
-            for item in &scope.nav {
-                check(&item.url, &owner);
-            }
-        }
-        fn visit(items: &[novel_shared::SidebarItem], check: &mut impl FnMut(&str)) {
-            for item in items {
-                match item {
-                    novel_shared::SidebarItem::Link { url, .. } => check(url),
-                    novel_shared::SidebarItem::Group { items, .. } => visit(items, check),
-                    novel_shared::SidebarItem::Divider => {}
-                }
-            }
-        }
-        for (section, items) in &self.sidebar {
-            visit(items, &mut |url| check(url, section));
-        }
-        missing.into_iter().collect()
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn source_key_url_and_disk_path_keep_distinct_meanings() {
+        let keys = vec!["guide/index.md".to_owned()];
+        let root = Path::new("content/zh");
+        let disk = scan_routes(&keys, Some(root)).unwrap().pop().unwrap();
+        let embedded = scan_routes(&keys, None).unwrap().pop().unwrap();
+        assert_eq!(disk.route_path, "/guide/");
+        assert_eq!(disk.relative_path, "guide/index.md");
+        assert_eq!(embedded.route_path, disk.route_path);
+        assert_eq!(embedded.relative_path, disk.relative_path);
+        assert_eq!(
+            disk.absolute_path,
+            Some(std::path::absolute(root).unwrap().join("guide/index.md"))
+        );
+        assert_eq!(embedded.absolute_path, None);
+    }
 
     #[test]
     fn test_file_path_to_route() {

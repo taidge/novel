@@ -92,7 +92,7 @@ Novel 可以直接嵌入到你自己的 Rust 应用中。
 
 ```toml
 [dependencies]
-novel-core = "0.7"
+novel-core = "0.8"
 ```
 
 仅需三行即可构建并写入磁盘：
@@ -140,13 +140,20 @@ let html = site.render_page(page)?;
 
 ## 工作空间结构
 
-Novel 是一个 Cargo 工作空间，包含三个 crate：
+Novel 向 crates.io 发布两个包。
 
 | 包名 | 目录 | 用途 |
 |------|------|------|
 | `novel` | `crates/cli` | 安装站点生成器的命令行工具。 |
 | `novel-core` | `crates/core` | 在 Rust 应用中嵌入构建与渲染引擎，或实现插件。 |
-| `novel-shared` | `crates/shared` | 在无需渲染引擎时使用站点配置、页面和导航类型。 |
+
+配置编辑器、搜索索引读取器可以关闭默认特性，只依赖轻量模型。
+
+```toml
+novel-core = { version = "0.8", default-features = false }
+```
+
+旧版类型的导入路径与插件变更见 [0.8 迁移指南](https://github.com/taidge/novel/blob/main/docs/zh/guide/library.md)。
 
 ## 文档
 

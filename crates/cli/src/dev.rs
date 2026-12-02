@@ -6,7 +6,7 @@ use anyhow::Result;
 use http_body_util::BodyExt;
 use notify::{Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher};
 use novel_core::Novel;
-use novel_shared::SiteConfig;
+use novel_core::config::SiteConfig;
 use salvo::http::header;
 use salvo::prelude::*;
 use salvo::sse::{SseEvent, SseKeepAlive};
@@ -140,8 +140,8 @@ impl LocalFiles {
 fn rebuild(project_root: &Path) -> Result<(Output, Vec<(PathBuf, RecursiveMode)>)> {
     let site = crate::load_cli_site(project_root)?.build()?;
     let config = site.config();
-    let dir = config.output_dir_checked(project_root)?;
-    let docs = config.docs_root_checked(project_root)?;
+    let dir = novel_core::project::output_dir(config, project_root)?;
+    let docs = novel_core::project::docs_root(config, project_root)?;
     let inputs = collect_watch_paths(project_root, config, &docs);
     site.write_to_default_output()?;
     Ok((
@@ -382,7 +382,7 @@ fn server_url(host: &str, port: u16) -> String {
 
 #[cfg(test)]
 mod tests {
-    use novel_shared::config::{SassConfig, ThemeConfig};
+    use novel_core::config::{SassConfig, ThemeConfig};
 
     use super::*;
 

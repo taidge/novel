@@ -5,11 +5,13 @@ use std::sync::LazyLock;
 use anyhow::Result;
 use gray_matter::Matter;
 use gray_matter::engine::YAML;
-use novel_shared::{FrontMatter, PageData, RouteMeta, TocItem};
 use regex::Regex;
 use slug::slugify;
 
 use crate::frontmatter::validate_frontmatter;
+use crate::model::content::FrontMatter;
+use crate::model::page::{RouteMeta, TocItem};
+use crate::plugin::ParsedPage;
 
 // Compile-time regex constants used by the helpers below. Declared here so
 // they're built exactly once per process instead of once per .typ file.
@@ -47,8 +49,8 @@ impl TypstProcessor {
             .unwrap_or(false)
     }
 
-    /// Process a `.typ` file into [`PageData`].
-    pub fn process_file(&self, raw_content: &str, route: RouteMeta) -> Result<PageData> {
+    /// Process a `.typ` file into [`ParsedPage`].
+    pub fn process_file(&self, raw_content: &str, route: RouteMeta) -> Result<ParsedPage> {
         // 1. Extract YAML frontmatter from leading `//` comments
         let (frontmatter, _body) = parse_typst_frontmatter(raw_content, &route.relative_path)?;
         validate_frontmatter(&frontmatter, &route.relative_path)?;
@@ -75,24 +77,14 @@ impl TypstProcessor {
 
         let description = frontmatter.description.clone().unwrap_or_default();
 
-        Ok(PageData {
+        Ok(ParsedPage {
             route,
             title,
             description,
             content_html,
             toc,
-            published_at: frontmatter.published_at.clone(),
             frontmatter,
-            git_updated_at: None,
-            prev_page: None,
-            next_page: None,
-            reading_time: None,
-            word_count: None,
-            breadcrumbs: Vec::new(),
             summary_html: None,
-            collection: None,
-            translations: Vec::new(),
-            version_links: Vec::new(),
         })
     }
 }

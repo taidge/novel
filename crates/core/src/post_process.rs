@@ -3,9 +3,6 @@
 //! After pages are parsed and their content is ready, this module does the
 //! work that only makes sense when all pages are known:
 //!
-//! - Assign a collection name to each entry whose path sits under a known `_collection.toml` and
-//!   inherit that collection's default layout.
-//! - Filter out drafts / future / expired pages based on the site config.
 //! - Build virtual list pages for each collection, series, and date archive (year + year/month),
 //!   each with its own paginator.
 //! - Build a taxonomy inverted index and emit per-term list pages plus an overview ("terms cloud")
@@ -20,11 +17,11 @@
 use std::cmp::Reverse;
 use std::collections::HashMap;
 
-use novel_shared::PageData;
-use novel_shared::config::SiteConfig;
 use slug::slugify;
 
+use crate::config::SiteConfig;
 use crate::content::{self, Collection};
+use crate::model::page::PageData;
 use crate::pagination::{self, PageRef, Paginator};
 use crate::template::TermSummary;
 use crate::{taxonomy, util};
@@ -42,36 +39,6 @@ pub(crate) struct TermsPage {
     pub route_path: String,
     pub title: String,
     pub terms: Vec<TermSummary>,
-}
-
-/// Apply publication policy before deriving navigation and secondary routes.
-pub(crate) fn published_pages(
-    config: &SiteConfig,
-    pages: Vec<PageData>,
-    collections: &HashMap<String, Collection>,
-) -> Vec<PageData> {
-    let mut pages = content::filter_pages(
-        pages,
-        config.content.drafts,
-        config.content.future,
-        time::OffsetDateTime::now_utc(),
-    );
-    pages.retain_mut(|page| {
-        let Some(name) = content::collection_for_page(&page.route.relative_path, collections)
-        else {
-            return true;
-        };
-        let collection = &collections[&name].config;
-        if !collection.publish {
-            return false;
-        }
-        page.collection = Some(name);
-        page.frontmatter
-            .layout
-            .get_or_insert_with(|| collection.layout.clone());
-        true
-    });
-    pages
 }
 
 pub(crate) fn generated_pages(

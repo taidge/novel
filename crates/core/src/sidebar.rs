@@ -1,28 +1,9 @@
-use std::collections::HashMap;
-
-use novel_shared::{NavItem, PageData, SidebarItem};
-use serde::Deserialize;
+use std::collections::{BTreeSet, HashMap};
 
 use crate::error::{NovelError, NovelResult};
+use crate::model::navigation::{MetaEntry, NavItem, SidebarItem};
+use crate::model::page::PageData;
 use crate::source::DocsSource;
-
-/// Metadata entry in _meta.json files
-#[derive(Debug, Clone, Deserialize)]
-#[serde(untagged)]
-pub enum MetaEntry {
-    /// Simple string: just a filename (without extension)
-    Simple(String),
-    /// Object with text and optional URL
-    Object {
-        text: String,
-        #[serde(default)]
-        url: Option<String>,
-        #[serde(default)]
-        collapsed: Option<bool>,
-        #[serde(default)]
-        items: Option<Vec<MetaEntry>>,
-    },
-}
 
 /// Auto-generate sidebar from directory structure and _meta.json files
 pub fn generate_sidebar(
@@ -34,9 +15,13 @@ pub fn generate_sidebar(
     // Group pages by their top-level directory
     let mut dir_pages: HashMap<String, Vec<&PageData>> = HashMap::new();
     for page in pages {
-        let parts: Vec<&str> = page.route.relative_path.split('/').collect();
-        if parts.len() > 1 {
-            let top_dir = parts[0].to_string();
+        if let Some((dir, _)) = page
+            .route
+            .route_path
+            .trim_start_matches('/')
+            .split_once('/')
+        {
+            let top_dir = dir.to_owned();
             dir_pages.entry(top_dir).or_default().push(page);
         }
     }
@@ -152,28 +137,25 @@ fn auto_generate_sidebar_items(prefix: &str, pages: &[&PageData]) -> Vec<Sidebar
 pub fn generate_nav(
     pages: &[PageData],
     collections: &HashMap<String, crate::content::Collection>,
-    pagination: &novel_shared::config::PaginationConfig,
+    pagination: &crate::config::PaginationConfig,
 ) -> Vec<NavItem> {
-    let mut dirs: Vec<String> = Vec::new();
-
-    for page in pages {
-        let parts: Vec<&str> = page.route.relative_path.split('/').collect();
-        if parts.len() > 1 {
-            let dir = parts[0].to_string();
-            if !dirs.contains(&dir) {
-                dirs.push(dir);
-            }
-        }
-    }
-
-    dirs.sort();
+    let dirs: BTreeSet<_> = pages
+        .iter()
+        .filter_map(|page| {
+            page.route
+                .route_path
+                .trim_start_matches('/')
+                .split_once('/')
+        })
+        .map(|(dir, _)| dir)
+        .collect();
 
     dirs.into_iter()
         .map(|dir| {
             let prefix = format!("/{dir}/");
             let url = if pages.iter().any(|page| page.route.route_path == prefix) {
                 prefix.clone()
-            } else if collections.contains_key(&dir) {
+            } else if collections.contains_key(dir) {
                 crate::pagination::first_page_url(&prefix, pagination)
             } else {
                 pages
@@ -183,7 +165,7 @@ pub fn generate_nav(
                     .unwrap_or_else(|| prefix.clone())
             };
             NavItem {
-                text: title_case(&dir),
+                text: title_case(dir),
                 url,
                 active_match: Some(prefix),
             }

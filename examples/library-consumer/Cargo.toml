@@ -1,0 +1,12 @@
+[package]
+name = "library-consumer"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+novel-core = { path = "../../crates/core", default-features = false }
+
+[features]
+engine = ["novel-core/engine"]
