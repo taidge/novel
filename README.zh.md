@@ -18,12 +18,13 @@ Novel 能够在毫秒级时间内将一个 Markdown 文件夹转换为精美的�
 
 ## 安装
 
-Novel 要求 Rust 1.96 或更高版本。crates.io 上的 `novel-cli` 名称属于另一个项目,
-因此请从本项目的 GitHub 仓库安装 CLI:
+使用 Rust 1.96 或更高版本，从 crates.io 安装 Novel CLI：
 
 ```bash
-cargo install --git https://github.com/taidge/novel --locked novel-cli
+cargo install novel --locked
 ```
+
+从 0.7.0 起，`novel` 包提供静态站点生成器 CLI。0.6.0 版提供的是早期的 AI 客户端库。在 Rust 应用中嵌入站点生成器时，请依赖 `novel-core`。
 
 ## 快速开始
 
@@ -91,7 +92,7 @@ Novel 可以直接嵌入到你自己的 Rust 应用中。
 
 ```toml
 [dependencies]
-novel-core = { path = "path/to/novel/crates/core" }
+novel-core = "0.7"
 ```
 
 仅需三行即可构建并写入磁盘：
@@ -141,11 +142,11 @@ let html = site.render_page(page)?;
 
 Novel 是一个 Cargo 工作空间，包含三个 crate：
 
-| Crate | 说明 |
-|-------|------|
-| `crates/shared` | 共享类型与配置 |
-| `crates/core`   | 站点构建和渲染引擎 |
-| `crates/cli`    | `novel` 命令行二进制 |
+| 包名 | 目录 | 用途 |
+|------|------|------|
+| `novel` | `crates/cli` | 安装站点生成器的命令行工具。 |
+| `novel-core` | `crates/core` | 在 Rust 应用中嵌入构建与渲染引擎，或实现插件。 |
+| `novel-shared` | `crates/shared` | 在无需渲染引擎时使用站点配置、页面和导航类型。 |
 
 ## 文档
 

@@ -1552,7 +1552,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "novel-cli"
+name = "novel"
 version = "0.7.0"
 dependencies = [
  "anyhow",
@@ -1571,7 +1571,7 @@ dependencies = [
 
 [[package]]
 name = "novel-core"
-version = "0.7.0"
+version = "0.7.1"
 dependencies = [
  "anyhow",
  "grass",
@@ -1602,7 +1602,7 @@ dependencies = [
 
 [[package]]
 name = "novel-shared"
-version = "0.7.0"
+version = "0.7.1"
 dependencies = [
  "anyhow",
  "serde",

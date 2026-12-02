@@ -9,11 +9,10 @@ Get up and running with Novel in minutes.
 
 ## Installation
 
-Novel requires Rust 1.96 or newer. The `novel-cli` name on crates.io belongs
-to a different project, so install this CLI from its GitHub repository:
+Install the Novel CLI from crates.io with Rust 1.96 or newer:
 
 ```bash
-cargo install --git https://github.com/taidge/novel --locked novel-cli
+cargo install novel --locked
 ```
 
 ## Create a New Project

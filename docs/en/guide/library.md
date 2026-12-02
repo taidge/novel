@@ -11,7 +11,7 @@ Novel can run standalone as a CLI, or be embedded as a library in your own Rust 
 
 ```toml title="Cargo.toml"
 [dependencies]
-novel-core = { path = "path/to/novel/crates/novel-core" }
+novel-core = "0.7"
 ```
 
 ## Quick Start
@@ -173,7 +173,7 @@ application:
 
 ```toml title="Cargo.toml"
 [dependencies]
-novel-core = { git = "https://github.com/taidge/novel", features = ["salvo"] }
+novel-core = { version = "0.7", features = ["salvo"] }
 ```
 
 ```rust

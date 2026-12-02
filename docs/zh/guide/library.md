@@ -11,7 +11,7 @@ Novel 可以作为 CLI 独立运行,也可以作为库嵌入到你自己的 Rust
 
 ```toml title="Cargo.toml"
 [dependencies]
-novel-core = { path = "path/to/novel/crates/novel-core" }
+novel-core = "0.7"
 ```
 
 ## 快速开始
@@ -172,7 +172,7 @@ async fn main() {
 
 ```toml title="Cargo.toml"
 [dependencies]
-novel-core = { git = "https://github.com/taidge/novel", features = ["salvo"] }
+novel-core = { version = "0.7", features = ["salvo"] }
 ```
 
 ```rust

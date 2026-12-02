@@ -80,7 +80,7 @@ Welcome to your new documentation site!
 ## Installation
 
 ```bash
-cargo install --git https://github.com/taidge/novel --locked novel-cli
+cargo install novel --locked
 ```
 
 ## Quick Start
@@ -222,17 +222,14 @@ mod tests {
     }
 
     #[test]
-    fn scaffold_uses_the_project_git_install_command() {
+    fn scaffold_uses_the_crates_io_install_command() {
         let root = temp_dir();
         fs::create_dir_all(&root).expect("failed to create test root");
         create_project(&root, "site").expect("project scaffold should succeed");
 
         let guide = fs::read_to_string(root.join("site/docs/guide/getting-started.md"))
             .expect("generated guide should exist");
-        assert!(
-            guide
-                .contains("cargo install --git https://github.com/taidge/novel --locked novel-cli")
-        );
+        assert!(guide.contains("cargo install novel --locked"));
 
         let _ = fs::remove_dir_all(root);
     }

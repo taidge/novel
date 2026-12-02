@@ -1,6 +1,6 @@
 # Novel
 
-[English](./README.md) | [简体中文](./README.zh.md)
+[English](https://github.com/taidge/novel/blob/main/README.md) | [简体中文](https://github.com/taidge/novel/blob/main/README.zh.md)
 
 **A fast static documentation site generator built with Rust — run standalone or embed as a library.**
 
@@ -18,12 +18,13 @@ Novel turns a folder of Markdown files into a polished documentation website in 
 
 ## Installation
 
-Novel requires Rust 1.96 or newer. The `novel-cli` name on crates.io belongs
-to a different project, so install this CLI from its GitHub repository:
+Install the Novel CLI from crates.io with Rust 1.96 or newer:
 
 ```bash
-cargo install --git https://github.com/taidge/novel --locked novel-cli
+cargo install novel --locked
 ```
+
+Version 0.7.0 introduces the static site generator under the `novel` crate name. Version 0.6.0 provides the earlier AI client library. To embed the site generator in a Rust application, depend on `novel-core`.
 
 ## Quick Start
 
@@ -91,7 +92,7 @@ Novel can be embedded directly into your own Rust application.
 
 ```toml
 [dependencies]
-novel-core = { path = "path/to/novel/crates/core" }
+novel-core = "0.7"
 ```
 
 Build a site and write it to disk in three lines:
@@ -135,17 +136,17 @@ let page = site.page("/guide/intro").unwrap();
 let html = site.render_page(page)?;
 ```
 
-See [docs/en/guide/library.md](./docs/en/guide/library.md) for the full API reference.
+See [docs/en/guide/library.md](https://github.com/taidge/novel/blob/main/docs/en/guide/library.md) for the full API reference.
 
 ## Workspace Layout
 
 Novel is a Cargo workspace with three crates:
 
-| Crate | Description |
-|-------|-------------|
-| `crates/shared` | Shared types and configuration |
-| `crates/core`   | Site building and rendering engine |
-| `crates/cli`    | The `novel` command-line binary |
+| Package | Directory | Use |
+|---------|-----------|-----|
+| `novel` | `crates/cli` | Install the command-line site generator. |
+| `novel-core` | `crates/core` | Embed the build and rendering engine or implement plugins. |
+| `novel-shared` | `crates/shared` | Use site configuration, page and navigation types without the rendering engine. |
 
 ## Documentation
 
@@ -158,4 +159,4 @@ Full documentation lives in the `docs/` directory and can be built with `novel b
 
 ## License
 
-Licensed under the [Apache License, Version 2.0](./LICENSE).
+Licensed under the [Apache License, Version 2.0](https://github.com/taidge/novel/blob/main/LICENSE).
