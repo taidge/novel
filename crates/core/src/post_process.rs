@@ -44,33 +44,41 @@ pub(crate) struct TermsPage {
     pub terms: Vec<TermSummary>,
 }
 
-/// Post-process pages: assign collection names, filter drafts/future/expiry,
-/// build per-collection paginated list pages and taxonomy term pages.
-pub(crate) fn post_process_general(
+/// Apply publication policy before deriving navigation and secondary routes.
+pub(crate) fn published_pages(
     config: &SiteConfig,
     pages: Vec<PageData>,
     collections: &HashMap<String, Collection>,
-) -> (Vec<PageData>, Vec<ListPage>, Vec<TermsPage>) {
-    // 1. Assign collection name and re-route entries with collection layout.
-    let mut pages: Vec<PageData> = pages
-        .into_iter()
-        .map(|mut p| {
-            if let Some(col) = content::collection_for_page(&p.route.relative_path, collections) {
-                p.collection = Some(col.clone());
-                if p.frontmatter.layout.is_none()
-                    && let Some(c) = collections.get(&col)
-                {
-                    p.frontmatter.layout = Some(c.config.layout.clone());
-                }
-            }
-            p
-        })
-        .collect();
+) -> Vec<PageData> {
+    let mut pages = content::filter_pages(
+        pages,
+        config.content.drafts,
+        config.content.future,
+        time::OffsetDateTime::now_utc(),
+    );
+    pages.retain_mut(|page| {
+        let Some(name) = content::collection_for_page(&page.route.relative_path, collections)
+        else {
+            return true;
+        };
+        let collection = &collections[&name].config;
+        if !collection.publish {
+            return false;
+        }
+        page.collection = Some(name);
+        page.frontmatter
+            .layout
+            .get_or_insert_with(|| collection.layout.clone());
+        true
+    });
+    pages
+}
 
-    // 2. Drop drafts / future / expired (and their would-be index pages).
-    let today = content::today_string();
-    pages = content::filter_pages(pages, config.content.drafts, config.content.future, &today);
-
+pub(crate) fn generated_pages(
+    config: &SiteConfig,
+    pages: &[PageData],
+    collections: &HashMap<String, Collection>,
+) -> (Vec<ListPage>, Vec<TermsPage>) {
     // 3. Per-collection: build paginated list pages.
     let mut list_pages = Vec::new();
     for (name, coll) in collections {
@@ -128,17 +136,17 @@ pub(crate) fn post_process_general(
     {
         use std::collections::BTreeMap;
         let mut series_map: BTreeMap<String, Vec<&PageData>> = BTreeMap::new();
-        for p in &pages {
+        for p in pages {
             if let Some(ref s) = p.frontmatter.series {
                 series_map.entry(s.clone()).or_default().push(p);
             }
         }
         for (series, mut entries) in series_map {
             // Sort series chronologically (asc by date) so reading order makes sense.
-            entries.sort_by(|a, b| {
-                let ad = a.published_at.as_deref().unwrap_or("");
-                let bd = b.published_at.as_deref().unwrap_or("");
-                ad.cmp(bd)
+            entries.sort_by_key(|page| {
+                page.published_at
+                    .as_deref()
+                    .and_then(crate::dates::timestamp)
             });
             let items: Vec<PageRef> = entries
                 .iter()
@@ -174,7 +182,7 @@ pub(crate) fn post_process_general(
         use std::collections::BTreeMap;
         let mut by_year: BTreeMap<String, Vec<&PageData>> = BTreeMap::new();
         let mut by_ym: BTreeMap<String, Vec<&PageData>> = BTreeMap::new();
-        for p in &pages {
+        for p in pages {
             if let Some(date) = p.published_at.as_deref() {
                 if date.len() >= 4 {
                     by_year.entry(date[..4].to_string()).or_default().push(p);
@@ -188,11 +196,12 @@ pub(crate) fn post_process_general(
             }
         }
         for (year, mut entries) in by_year {
-            entries.sort_by(|a, b| {
-                b.published_at
-                    .as_deref()
-                    .unwrap_or("")
-                    .cmp(a.published_at.as_deref().unwrap_or(""))
+            entries.sort_by_key(|page| {
+                Reverse(
+                    page.published_at
+                        .as_deref()
+                        .and_then(crate::dates::timestamp),
+                )
             });
             let items: Vec<PageRef> = entries
                 .iter()
@@ -221,11 +230,12 @@ pub(crate) fn post_process_general(
             }
         }
         for (ym, mut entries) in by_ym {
-            entries.sort_by(|a, b| {
-                b.published_at
-                    .as_deref()
-                    .unwrap_or("")
-                    .cmp(a.published_at.as_deref().unwrap_or(""))
+            entries.sort_by_key(|page| {
+                Reverse(
+                    page.published_at
+                        .as_deref()
+                        .and_then(crate::dates::timestamp),
+                )
             });
             let items: Vec<PageRef> = entries
                 .iter()
@@ -257,7 +267,7 @@ pub(crate) fn post_process_general(
 
     // 4. Taxonomies: build inverted index, term pages, overview pages.
     let mut terms_pages = Vec::new();
-    let tax_set = taxonomy::build(&pages, &config.taxonomies);
+    let tax_set = taxonomy::build(pages, &config.taxonomies);
     for (key, tax_cfg) in &config.taxonomies {
         let Some(idx) = tax_set.by_key.get(key) else {
             continue;
@@ -267,10 +277,12 @@ pub(crate) fn post_process_general(
         for (term, page_indices) in &idx.terms {
             let mut entries: Vec<&PageData> = page_indices.iter().map(|i| &pages[*i]).collect();
             // Sort: date desc by default
-            entries.sort_by(|a, b| {
-                let ad = a.published_at.as_deref().unwrap_or("");
-                let bd = b.published_at.as_deref().unwrap_or("");
-                bd.cmp(ad)
+            entries.sort_by_key(|page| {
+                Reverse(
+                    page.published_at
+                        .as_deref()
+                        .and_then(crate::dates::timestamp),
+                )
             });
             let items: Vec<PageRef> = entries
                 .iter()
@@ -307,7 +319,10 @@ pub(crate) fn post_process_general(
             .map(|(term, ids)| TermSummary {
                 name: term.clone(),
                 slug: slugify(term),
-                url: taxonomy::term_route(key, term, tax_cfg),
+                url: pagination::first_page_url(
+                    &taxonomy::term_route(key, term, tax_cfg),
+                    &config.pagination,
+                ),
                 count: ids.len(),
             })
             .collect();
@@ -319,7 +334,9 @@ pub(crate) fn post_process_general(
         });
     }
 
-    (pages, list_pages, terms_pages)
+    list_pages.sort_by(|a, b| a.route_path.cmp(&b.route_path));
+    terms_pages.sort_by(|a, b| a.route_path.cmp(&b.route_path));
+    (list_pages, terms_pages)
 }
 
 fn capitalize(s: &str) -> String {

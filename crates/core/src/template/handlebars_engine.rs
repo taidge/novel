@@ -24,6 +24,8 @@ impl HandlebarsRenderer {
         hbs.set_strict_mode(false);
 
         // Register built-in helpers
+        handlebars::handlebars_helper!(route_url: |base: str, path: str| crate::util::join_base_path(base, path));
+        hbs.register_helper("route_url", Box::new(route_url));
         hbs.register_helper("eq", Box::new(eq_helper));
         hbs.register_helper("json", Box::new(json_helper));
         hbs.register_helper("concat", Box::new(concat_helper));

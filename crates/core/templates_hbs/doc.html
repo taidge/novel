@@ -9,15 +9,15 @@
     {{/if}}
 </head>
 <body>
-    <a href="#main-content" class="skip-to-content">Skip to content</a>
+    <a href="#main-content" class="skip-to-content">{{ @root.ui.skip }}</a>
 
     {{#if site.theme.banner}}
     <div class="banner" id="site-banner">
         <div class="banner-inner">
-            {{#if site.theme.banner.url}}<a href="{{ site.theme.banner.url }}">{{ site.theme.banner.text }}</a>{{else}}{{ site.theme.banner.text }}{{/if}}
+            {{#if site.theme.banner.url}}<a href="{{ route_url @root.site.base site.theme.banner.url }}">{{ site.theme.banner.text }}</a>{{else}}{{ site.theme.banner.text }}{{/if}}
         </div>
         {{#if site.theme.banner.dismissible}}
-        <button class="banner-close" onclick="dismissBanner()" aria-label="Dismiss">&times;</button>
+        <button class="banner-close" onclick="dismissBanner()" aria-label="{{ @root.ui.dismiss }}">&times;</button>
         {{/if}}
     </div>
     {{/if}}
@@ -31,14 +31,14 @@
             <aside class="sidebar" id="sidebar">
                 <div class="sidebar-inner">
                     <div class="search-box" role="search">
-                        <input type="text" id="search-input" placeholder="Search docs..." autocomplete="off" aria-label="Search documentation">
+                        <input type="text" id="search-input" placeholder="{{ @root.ui.search }}" autocomplete="off" aria-label="{{ @root.ui.search }}">
                         <kbd class="search-kbd">/</kbd>
                         <div id="search-results" class="search-results" aria-live="polite"></div>
                     </div>
                     <nav class="sidebar-nav">
                         {{#each sidebar}}
                             {{#if (eq this.type "link")}}
-                                <a href="{{ this.url }}" class="sidebar-link{{#if (eq this.url ../page.route.route_path)}} active{{/if}}">{{ this.text }}</a>
+                                <a href="{{ route_url @root.site.base this.url }}" class="sidebar-link{{#if (eq this.url ../page.route.route_path)}} active{{/if}}">{{ this.text }}</a>
                             {{/if}}
                             {{#if (eq this.type "group")}}
                                 <div class="sidebar-group{{#if this.collapsed}} collapsed{{/if}}">
@@ -49,7 +49,7 @@
                                     <div class="sidebar-group-items">
                                         {{#each this.items}}
                                             {{#if (eq this.type "link")}}
-                                            <a href="{{ this.url }}" class="sidebar-link{{#if (eq this.url ../../page.route.route_path)}} active{{/if}}">{{ this.text }}</a>
+                                            <a href="{{ route_url @root.site.base this.url }}" class="sidebar-link{{#if (eq this.url ../../page.route.route_path)}} active{{/if}}">{{ this.text }}</a>
                                             {{/if}}
                                         {{/each}}
                                     </div>
@@ -67,13 +67,13 @@
                 <div class="doc-progress" id="doc-progress"></div>
 
                 {{#if page.breadcrumbs}}
-                <nav class="breadcrumbs" aria-label="Breadcrumb">
+                <nav class="breadcrumbs" aria-label="{{ @root.ui.breadcrumb }}">
                     <ol>
                         {{#each page.breadcrumbs}}
                         {{#if @last}}
                         <li aria-current="page">{{ this.title }}</li>
                         {{else}}
-                        <li><a href="{{ this.url }}">{{ this.title }}</a></li>
+                        <li><a href="{{ route_url @root.site.base this.url }}">{{ this.title }}</a></li>
                         {{/if}}
                         {{/each}}
                     </ol>
@@ -94,7 +94,7 @@
                         {{/if}}
                         <span class="doc-meta-right">
                             {{#if page.reading_time}}
-                            <span class="reading-time">{{ page.reading_time }} min read</span>
+                            <span class="reading-time">{{ page.reading_time }} {{ @root.ui.minutes }}</span>
                             {{/if}}
                             {{#if page.git_updated_at}}
                             <span class="last-updated">{{ git_updated_text }}: {{ page.git_updated_at }}</span>
@@ -105,16 +105,16 @@
                     {{#if page.prev_page}}
                     <nav class="prev-next">
                         {{#if page.prev_page}}
-                        <a href="{{ page.prev_page.url }}" class="prev-next-link prev">
-                            <span class="prev-next-label">Previous</span>
+                        <a href="{{ route_url @root.site.base page.prev_page.url }}" class="prev-next-link prev">
+                            <span class="prev-next-label">{{ @root.ui.previous }}</span>
                             <span class="prev-next-title">{{ page.prev_page.title }}</span>
                         </a>
                         {{else}}
                         <span></span>
                         {{/if}}
                         {{#if page.next_page}}
-                        <a href="{{ page.next_page.url }}" class="prev-next-link next">
-                            <span class="prev-next-label">Next</span>
+                        <a href="{{ route_url @root.site.base page.next_page.url }}" class="prev-next-link next">
+                            <span class="prev-next-label">{{ @root.ui.next }}</span>
                             <span class="prev-next-title">{{ page.next_page.title }}</span>
                         </a>
                         {{else}}
@@ -126,8 +126,8 @@
                     {{#if page.next_page}}
                     <nav class="prev-next">
                         <span></span>
-                        <a href="{{ page.next_page.url }}" class="prev-next-link next">
-                            <span class="prev-next-label">Next</span>
+                        <a href="{{ route_url @root.site.base page.next_page.url }}" class="prev-next-link next">
+                            <span class="prev-next-label">{{ @root.ui.next }}</span>
                             <span class="prev-next-title">{{ page.next_page.title }}</span>
                         </a>
                     </nav>
@@ -139,7 +139,7 @@
             {{#if toc}}
             <aside class="toc">
                 <div class="toc-inner">
-                    <div class="toc-title">ON THIS PAGE</div>
+                    <div class="toc-title">{{ @root.ui.toc }}</div>
                     <ul class="toc-list">
                         {{#each toc}}
                         <li class="toc-item depth-{{ this.depth }}">
@@ -153,7 +153,7 @@
         </div>
     </div>
 
-    <button class="back-to-top" id="back-to-top" onclick="window.scrollTo({top:0,behavior:'smooth'})" aria-label="Back to top">
+    <button class="back-to-top" id="back-to-top" onclick="window.scrollTo({top:0,behavior:'smooth'})" aria-label="{{ @root.ui.top }}">
         <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><path d="M8 3l6 6H2z"/></svg>
     </button>
 

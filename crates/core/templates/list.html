@@ -9,7 +9,7 @@
         <header class="blog-header">
             <h1>{{ list_title }}</h1>
             {% if paginator.total_pages > 1 %}
-            <p class="list-meta">Page {{ paginator.current }} / {{ paginator.total_pages }} · {{ paginator.total_items }} items</p>
+            <p class="list-meta">{{ ui.page }} {{ paginator.current }} / {{ paginator.total_pages }} · {{ paginator.total_items }} {{ ui.items }}</p>
             {% endif %}
         </header>
 
@@ -25,9 +25,9 @@
 
         {% if paginator.total_pages > 1 %}
         <nav class="pagination">
-            {% if paginator.prev_url %}<a href="{{ route_url(paginator.prev_url) }}" class="pagination-prev">← Newer</a>{% else %}<span></span>{% endif %}
+            {% if paginator.prev_url %}<a href="{{ route_url(paginator.prev_url) }}" class="pagination-prev">← {{ ui.newer }}</a>{% else %}<span></span>{% endif %}
             <span class="pagination-info">{{ paginator.current }} / {{ paginator.total_pages }}</span>
-            {% if paginator.next_url %}<a href="{{ route_url(paginator.next_url) }}" class="pagination-next">Older →</a>{% else %}<span></span>{% endif %}
+            {% if paginator.next_url %}<a href="{{ route_url(paginator.next_url) }}" class="pagination-next">{{ ui.older }} →</a>{% else %}<span></span>{% endif %}
         </nav>
         {% endif %}
     </main>

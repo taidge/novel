@@ -23,10 +23,86 @@ pub struct TermSummary {
     pub count: usize,
 }
 
+/// Text used by the built-in layouts. Custom templates can use the same labels.
+#[derive(Serialize)]
+pub struct UiText {
+    pub skip: &'static str,
+    pub menu: &'static str,
+    pub dismiss: &'static str,
+    pub version: &'static str,
+    pub source: &'static str,
+    pub theme: &'static str,
+    pub top: &'static str,
+    pub search: &'static str,
+    pub breadcrumb: &'static str,
+    pub previous: &'static str,
+    pub next: &'static str,
+    pub toc: &'static str,
+    pub minutes: &'static str,
+    pub home: &'static str,
+    pub newer: &'static str,
+    pub older: &'static str,
+    pub page: &'static str,
+    pub items: &'static str,
+    pub edit: &'static str,
+    pub updated: &'static str,
+    pub not_found: &'static str,
+}
+
+const ENGLISH: UiText = UiText {
+    skip: "Skip to content",
+    menu: "Toggle navigation",
+    dismiss: "Dismiss",
+    version: "Documentation version",
+    source: "Source code",
+    theme: "Toggle theme",
+    top: "Back to top",
+    search: "Search docs…",
+    breadcrumb: "Breadcrumb",
+    previous: "Previous",
+    next: "Next",
+    toc: "On this page",
+    minutes: "min read",
+    home: "Go Home",
+    newer: "Newer",
+    older: "Older",
+    page: "Page",
+    items: "items",
+    edit: "Edit this page",
+    updated: "Last updated",
+    not_found: "Page not found",
+};
+
+const CHINESE: UiText = UiText {
+    skip: "跳至正文",
+    menu: "切换导航",
+    dismiss: "关闭",
+    version: "文档版本",
+    source: "源代码",
+    theme: "切换主题",
+    top: "返回顶部",
+    search: "搜索文档…",
+    breadcrumb: "面包屑导航",
+    previous: "上一篇",
+    next: "下一篇",
+    toc: "本页目录",
+    minutes: "分钟阅读",
+    home: "返回首页",
+    newer: "较新",
+    older: "较早",
+    page: "页",
+    items: "项",
+    edit: "编辑此页",
+    updated: "最近更新",
+    not_found: "找不到页面",
+};
+
 /// Serializable render context passed to all template engines.
 #[derive(Serialize)]
 pub struct RenderContext<'a> {
     pub site: &'a SiteConfig,
+    pub ui: &'static UiText,
+    pub base_url: String,
     pub page: Option<&'a PageData>,
     pub nav: &'a [NavItem],
     pub sidebar: &'a [SidebarItem],
@@ -96,7 +172,7 @@ impl TemplateEngine {
                 config,
             )?),
             #[cfg(feature = "tera")]
-            "tera" => Box::new(tera_engine::TeraRenderer::new(project_root)?),
+            "tera" => Box::new(tera_engine::TeraRenderer::new(project_root, &config.base)?),
             #[cfg(feature = "handlebars")]
             "handlebars" => Box::new(handlebars_engine::HandlebarsRenderer::new(project_root)?),
             other => {
@@ -177,24 +253,28 @@ impl TemplateEngine {
     }
 
     fn base_context<'a>(&'a self, config: &'a SiteConfig, nav: &'a [NavItem]) -> RenderContext<'a> {
+        let language = config.lang.split('-').next().unwrap_or_default();
+        let ui = if language.eq_ignore_ascii_case("zh") {
+            &CHINESE
+        } else {
+            &ENGLISH
+        };
         RenderContext {
             site: config,
+            base_url: crate::util::join_base_path(&config.base, "/"),
+            ui,
             page: None,
             nav,
             sidebar: &[],
             toc: &[],
             edit_url: None,
             markdown_url: None,
-            edit_text: config
-                .theme
-                .edit_text
-                .as_deref()
-                .unwrap_or("Edit this page"),
+            edit_text: config.theme.edit_text.as_deref().unwrap_or(ui.edit),
             git_updated_text: config
                 .theme
                 .git_updated_text
                 .as_deref()
-                .unwrap_or("Last updated"),
+                .unwrap_or(ui.updated),
             theme_css_overrides: Self::css_overrides(config),
             custom_css_content: self.custom_css_content(config),
             asset_css: &self.css_filename,
@@ -204,7 +284,7 @@ impl TemplateEngine {
                 .theme
                 .not_found_message
                 .as_deref()
-                .unwrap_or("Page not found"),
+                .unwrap_or(ui.not_found),
             paginator: None,
             terms: None,
             list_title: None,
@@ -447,6 +527,58 @@ mod tests {
             }
         }))
         .expect("test page should deserialize")
+    }
+
+    #[test]
+    fn built_in_engines_render_scoped_paginated_lists_and_terms() {
+        for name in [
+            "minijinja",
+            #[cfg(feature = "tera")]
+            "tera",
+            #[cfg(feature = "handlebars")]
+            "handlebars",
+        ] {
+            let config = SiteConfig {
+                template_engine: name.into(),
+                base: "/manual/".into(),
+                lang: "zh-CN".into(),
+                ..SiteConfig::default()
+            };
+            let engine = TemplateEngine::new(None, &[], &config).unwrap();
+            let entry = crate::pagination::PageRef {
+                title: "Example article".into(),
+                url: "/zh/posts/one".into(),
+                published_at: None,
+                summary_html: None,
+            };
+            let pages = crate::pagination::paginate(
+                "/zh/posts/",
+                vec![entry.clone(), entry],
+                1,
+                "page",
+                true,
+            );
+            let html = engine
+                .render_list("Posts".into(), &pages[0], &config, &[])
+                .unwrap();
+            let html = html.replace("&#x2f;", "/").replace("&#x2F;", "/");
+            assert!(html.contains("Example article"), "{name}");
+            assert!(html.contains("/manual/zh/posts/one"), "{name}");
+            assert!(html.contains("/manual/zh/posts/page/2/"), "{name}");
+            assert!(html.contains("较早"), "{name}");
+            let terms = [TermSummary {
+                name: "Rust".into(),
+                slug: "rust".into(),
+                url: "/zh/tags/rust/".into(),
+                count: 2,
+            }];
+            let html = engine
+                .render_terms("Tags".into(), &terms, &config, &[])
+                .unwrap();
+            let html = html.replace("&#x2f;", "/").replace("&#x2F;", "/");
+            assert!(html.contains("/manual/zh/tags/rust/"), "{name}");
+            assert!(html.contains("Rust"), "{name}");
+        }
     }
 
     fn assert_safe_alternate_feature_card(engine_name: &str) {

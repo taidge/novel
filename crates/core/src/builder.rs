@@ -1,24 +1,26 @@
 use novel_shared::config::SiteConfig;
 use novel_shared::{NavItem, PageData, PageLink, SidebarItem};
 use rayon::prelude::*;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::path::Path;
-use std::process::Command;
 use tracing::info;
 
 use crate::error::{NovelError, NovelResult};
-use crate::markdown::{MarkdownProcessor, collect_internal_links};
+use crate::markdown::MarkdownProcessor;
 use crate::plugin::{BuiltSiteView, Plugin};
+use crate::post_process::{ListPage, TermsPage, generated_pages, published_pages};
 use crate::routing::scan_routes;
 use crate::sidebar::{generate_nav, generate_sidebar};
 use crate::source::DocsSource;
 use crate::typst_processor::TypstProcessor;
+use crate::util::safe_join_relative;
 use crate::util::strip_html_tags;
-use crate::util::{is_public_static_asset, safe_join_relative};
 
 /// Internal build result
 pub(crate) struct BuildResult {
     pub pages: Vec<PageData>,
+    pub list_pages: Vec<ListPage>,
+    pub terms_pages: Vec<TermsPage>,
     pub nav: Vec<NavItem>,
     pub sidebar: HashMap<String, Vec<SidebarItem>>,
 }
@@ -61,7 +63,8 @@ pub(crate) fn build_pages(
 
     // Check typst CLI availability once if there are .typ files
     info!("Scanning routes...");
-    let routes = scan_routes(source);
+    let files = source.list_files();
+    let routes = scan_routes(&files);
     info!("Found {} routes", routes.len());
 
     let has_typst_routes = routes.iter().any(|r| r.relative_path.ends_with(".typ"));
@@ -149,11 +152,6 @@ pub(crate) fn build_pages(
                     page.word_count = Some(wc);
                     page.reading_time = Some((wc / 200).max(1));
 
-                    // Plugin: on_page_built
-                    for p in plugins {
-                        p.on_page_built(&page);
-                    }
-
                     Ok(page)
                 }
                 Err(e) => Err(format!("{}: {}", relative_path, e)),
@@ -178,27 +176,29 @@ pub(crate) fn build_pages(
         )));
     }
 
+    let collections = crate::content::discover_collections(source, &files)?;
+    let mut hidden_routes: std::collections::HashSet<_> = pages
+        .iter()
+        .map(|p| p.route.route_path.trim_end_matches('/').to_owned())
+        .collect();
+    let mut pages = published_pages(config, pages, &collections);
+    for page in &pages {
+        hidden_routes.remove(page.route.route_path.trim_end_matches('/'));
+        for plugin in plugins {
+            plugin.on_page_built(page);
+        }
+    }
+
     // Sort by route path for deterministic ordering
     pages.sort_by(|a, b| a.route.route_path.cmp(&b.route.route_path));
 
     // Compute breadcrumbs for each page
-    compute_breadcrumbs(&mut pages);
+    compute_breadcrumbs(&mut pages, &collections, &config.pagination);
 
     set_prev_next_links(&mut pages);
 
-    if config.markdown.check_dead_links {
-        let dead_links = check_dead_links(source, &pages);
-        if !dead_links.is_empty() {
-            return Err(NovelError::Build(format!(
-                "Found {} dead link(s): {}",
-                dead_links.len(),
-                dead_links.join("; ")
-            )));
-        }
-    }
-
     let mut nav = if config.theme.nav.is_empty() {
-        generate_nav(&pages)
+        generate_nav(&pages, &collections, &config.pagination)
     } else {
         config.theme.nav.clone()
     };
@@ -208,6 +208,13 @@ pub(crate) fn build_pages(
     } else {
         config.theme.sidebar.clone()
     };
+
+    if !hidden_routes.is_empty() {
+        nav.retain(|item| !hidden_routes.contains(item.url.trim_end_matches('/')));
+        for items in sidebar.values_mut() {
+            remove_hidden_sidebar_links(items, &hidden_routes);
+        }
+    }
 
     // Plugin: transform_nav and transform_sidebar
     // We pass cloned nav/sidebar in the view since we need to move the originals
@@ -239,10 +246,17 @@ pub(crate) fn build_pages(
         let vp = p.generate_pages(&view);
         virtual_pages_collected.extend(vp);
     }
-    pages.extend(virtual_pages_collected);
+    pages.extend(published_pages(
+        config,
+        virtual_pages_collected,
+        &collections,
+    ));
+    let (list_pages, terms_pages) = generated_pages(config, &pages, &collections);
 
     Ok(BuildResult {
         pages,
+        list_pages,
+        terms_pages,
         nav,
         sidebar,
     })
@@ -270,6 +284,20 @@ pub(crate) fn route_to_file_path(
 // internal helpers
 // ---------------------------------------------------------------------------
 
+fn remove_hidden_sidebar_links(
+    items: &mut Vec<SidebarItem>,
+    hidden: &std::collections::HashSet<String>,
+) {
+    items.retain_mut(|item| match item {
+        SidebarItem::Link { url, .. } => !hidden.contains(url.trim_end_matches('/')),
+        SidebarItem::Group { items, .. } => {
+            remove_hidden_sidebar_links(items, hidden);
+            !items.is_empty()
+        }
+        SidebarItem::Divider => true,
+    });
+}
+
 fn set_prev_next_links(pages: &mut [PageData]) {
     let doc_indices: Vec<usize> = pages
         .iter()
@@ -296,87 +324,12 @@ fn set_prev_next_links(pages: &mut [PageData]) {
     }
 }
 
-fn check_dead_links(source: &dyn DocsSource, pages: &[PageData]) -> Vec<String> {
-    let valid_routes: HashSet<&str> = pages.iter().map(|p| p.route.route_path.as_str()).collect();
-    let valid_assets = public_asset_routes(source);
-    let mut dead_links = Vec::new();
-
-    for page in pages {
-        let links = collect_internal_links(&page.content_html);
-        for link in links {
-            let path = reference_path(&link);
-            if path.is_empty() || path == "/" {
-                continue;
-            }
-
-            let missing_asset = is_static_asset_reference(path) && !valid_assets.contains(path);
-            let missing_route = !is_static_asset_reference(path)
-                && !valid_routes.contains(path)
-                && !valid_routes.contains(route_slash_variant(path).as_str());
-
-            if missing_asset || missing_route {
-                dead_links.push(format!("{} -> {}", page.route.relative_path, link));
-            }
-        }
-    }
-
-    dead_links
-}
-
-fn public_asset_routes(source: &dyn DocsSource) -> HashSet<String> {
-    source
-        .list_files()
-        .into_iter()
-        .filter(|path| is_public_static_asset(path))
-        .map(|path| format!("/{}", path.trim_start_matches('/')))
-        .collect()
-}
-
-fn reference_path(link: &str) -> &str {
-    link.split(['#', '?']).next().unwrap_or(link)
-}
-
-fn route_slash_variant(path: &str) -> String {
-    if path.ends_with('/') {
-        path.trim_end_matches('/').to_string()
-    } else {
-        format!("{}/", path)
-    }
-}
-
-fn is_static_asset_reference(path: &str) -> bool {
-    path.rsplit('/')
-        .next()
-        .map(|last| {
-            let ext = last.rsplit('.').next().unwrap_or("");
-            matches!(
-                ext,
-                "css"
-                    | "js"
-                    | "mjs"
-                    | "png"
-                    | "jpg"
-                    | "jpeg"
-                    | "gif"
-                    | "svg"
-                    | "webp"
-                    | "avif"
-                    | "ico"
-                    | "pdf"
-                    | "woff"
-                    | "woff2"
-                    | "ttf"
-                    | "otf"
-                    | "json"
-                    | "xml"
-                    | "txt"
-            )
-        })
-        .unwrap_or(false)
-}
-
 /// Compute breadcrumbs for each page from its route path segments.
-fn compute_breadcrumbs(pages: &mut [PageData]) {
+fn compute_breadcrumbs(
+    pages: &mut [PageData],
+    collections: &HashMap<String, crate::content::Collection>,
+    pagination: &novel_shared::config::PaginationConfig,
+) {
     // Build a map of route_path -> title for quick lookup
     let title_map: HashMap<String, String> = pages
         .iter()
@@ -404,14 +357,20 @@ fn compute_breadcrumbs(pages: &mut [PageData]) {
                 path_acc.push('/');
                 path_acc.push_str(seg);
                 let dir_route = format!("{}/", path_acc);
-                let title = title_map
-                    .get(&dir_route)
-                    .cloned()
-                    .unwrap_or_else(|| title_case(seg));
-                crumbs.push(PageLink {
-                    title,
-                    url: dir_route,
-                });
+                if let Some(title) = title_map.get(&dir_route) {
+                    crumbs.push(PageLink {
+                        title: title.clone(),
+                        url: dir_route,
+                    });
+                } else if collections
+                    .get(path_acc.trim_start_matches('/'))
+                    .is_some_and(|c| c.config.publish)
+                {
+                    crumbs.push(PageLink {
+                        title: title_case(seg),
+                        url: crate::pagination::first_page_url(&dir_route, pagination),
+                    });
+                }
             } else {
                 // Current page (no link needed, but included for display)
                 crumbs.push(PageLink {
@@ -437,24 +396,6 @@ fn title_case(s: &str) -> String {
         })
         .collect::<Vec<_>>()
         .join(" ")
-}
-
-pub(crate) fn get_git_updated_at(file_path: &Path) -> Option<String> {
-    // `%ad` = author date; `--date=short` formats it as YYYY-MM-DD.
-    // (The previous `%Y-%m-%d` was a strftime format, not a git placeholder —
-    // git would pass `%Y`, `%m`, `%d` through literally, producing garbage.)
-    let output = Command::new("git")
-        .args(["log", "-1", "--format=%ad", "--date=short", "--"])
-        .arg(file_path)
-        .output()
-        .ok()?;
-
-    if output.status.success() {
-        let date = String::from_utf8_lossy(&output.stdout).trim().to_string();
-        if date.is_empty() { None } else { Some(date) }
-    } else {
-        None
-    }
 }
 
 #[cfg(test)]

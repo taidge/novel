@@ -19,8 +19,18 @@ pub struct TeraRenderer {
 }
 
 impl TeraRenderer {
-    pub fn new(project_root: Option<&Path>) -> NovelResult<Self> {
+    pub fn new(project_root: Option<&Path>, base: &str) -> NovelResult<Self> {
         let mut tera = Tera::default();
+        let base = base.to_string();
+        tera.register_filter(
+            "route_url",
+            move |value: &tera::Value, _: &std::collections::HashMap<String, tera::Value>| {
+                Ok(tera::Value::String(crate::util::join_base_path(
+                    &base,
+                    value.as_str().unwrap_or_default(),
+                )))
+            },
+        );
 
         // Parse each template first, then build inheritance after the full batch
         // is present. Registering children one-by-one fails when rust-embed's

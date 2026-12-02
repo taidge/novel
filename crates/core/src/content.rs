@@ -6,10 +6,10 @@
 //! list page.
 
 use crate::error::{NovelError, NovelResult};
+use crate::source::DocsSource;
 use novel_shared::PageData;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
-use std::path::Path;
 
 /// Per-collection configuration loaded from `<collection>/_collection.toml`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -68,33 +68,24 @@ pub struct Collection {
 /// files at depth 1.
 ///
 /// A malformed `_collection.toml` is a hard data error.
-pub fn discover_collections(docs_root: &Path) -> NovelResult<HashMap<String, Collection>> {
-    let mut out = HashMap::new();
-    if !docs_root.is_dir() {
-        return Ok(out);
-    }
-    for entry in std::fs::read_dir(docs_root)? {
-        let entry = entry?;
-        let path = entry.path();
-        if !path.is_dir() {
-            continue;
+pub fn discover_collections(
+    source: &dyn DocsSource,
+    files: &[String],
+) -> NovelResult<HashMap<String, Collection>> {
+    let mut collections = HashMap::new();
+    for file in files {
+        if let Some(name) = file.strip_suffix("/_collection.toml")
+            && !name.contains('/')
+        {
+            let raw = source.read_to_string(file)?;
+            let config = toml::from_str(&raw).map_err(|e: toml::de::Error| NovelError::Data {
+                file: file.clone(),
+                message: e.to_string(),
+            })?;
+            collections.insert(name.to_string(), Collection { config });
         }
-        let cfg_path = path.join("_collection.toml");
-        if !cfg_path.is_file() {
-            continue;
-        }
-        let name = match path.file_name().and_then(|n| n.to_str()) {
-            Some(n) => n.to_string(),
-            None => continue,
-        };
-        let raw = std::fs::read_to_string(&cfg_path)?;
-        let config: CollectionConfig = toml::from_str(&raw).map_err(|e| NovelError::Data {
-            file: cfg_path.display().to_string(),
-            message: e.to_string(),
-        })?;
-        out.insert(name, Collection { config });
     }
-    Ok(out)
+    Ok(collections)
 }
 
 /// Returns the collection name a page belongs to (top-level directory of its
@@ -115,34 +106,28 @@ pub fn collection_for_page(
     }
 }
 
-/// Filter pages by draft / future / expiry rules.
-///
-/// Today is given as a string `YYYY-MM-DD` for ordering. We compare lexically
-/// (ISO dates sort correctly).
+/// Select published content at a specific instant (date-only values use UTC).
 pub fn filter_pages(
     pages: Vec<PageData>,
     include_drafts: bool,
     include_future: bool,
-    today: &str,
+    now: time::OffsetDateTime,
 ) -> Vec<PageData> {
     pages
         .into_iter()
-        .filter(|p| {
-            if !include_drafts && p.frontmatter.draft {
-                return false;
-            }
-            if !include_future
-                && let Some(d) = p.published_at.as_deref()
-                && d.as_bytes() > today.as_bytes()
-            {
-                return false;
-            }
-            if let Some(exp) = p.frontmatter.expires_at.as_deref()
-                && exp.as_bytes() <= today.as_bytes()
-            {
-                return false;
-            }
-            true
+        .filter(|page| {
+            let published = page
+                .published_at
+                .as_deref()
+                .and_then(crate::dates::timestamp);
+            let expires = page
+                .frontmatter
+                .expires_at
+                .as_deref()
+                .and_then(crate::dates::timestamp);
+            (include_drafts || !page.frontmatter.draft)
+                && (include_future || published.is_none_or(|date| date <= now))
+                && expires.is_none_or(|date| date > now)
         })
         .collect()
 }
@@ -164,37 +149,9 @@ pub fn sort_collection_entries(entries: &mut [&PageData], cfg: &CollectionConfig
             }
         }),
         CollectionSortKey::PublishedAt => entries.sort_by(|a, b| {
-            let ad = a.published_at.as_deref().unwrap_or("");
-            let bd = b.published_at.as_deref().unwrap_or("");
-            if order_desc { bd.cmp(ad) } else { ad.cmp(bd) }
+            let ad = a.published_at.as_deref().and_then(crate::dates::timestamp);
+            let bd = b.published_at.as_deref().and_then(crate::dates::timestamp);
+            if order_desc { bd.cmp(&ad) } else { ad.cmp(&bd) }
         }),
     }
-}
-
-/// Today's date as `YYYY-MM-DD`.
-pub fn today_string() -> String {
-    use std::time::{SystemTime, UNIX_EPOCH};
-    let secs = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs() as i64)
-        .unwrap_or(0);
-    // Convert epoch seconds to YYYY-MM-DD (UTC) without external deps.
-    let days = secs / 86_400;
-    let (y, m, d) = days_to_ymd(days);
-    format!("{:04}-{:02}-{:02}", y, m, d)
-}
-
-fn days_to_ymd(days_since_epoch: i64) -> (i32, u32, u32) {
-    // Algorithm from Howard Hinnant's date library (civil_from_days)
-    let z = days_since_epoch + 719_468;
-    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
-    let doe = (z - era * 146_097) as u64; // [0, 146096]
-    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146_096) / 365; // [0, 399]
-    let y = yoe as i64 + era * 400;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100); // [0, 365]
-    let mp = (5 * doy + 2) / 153; // [0, 11]
-    let d = doy - (153 * mp + 2) / 5 + 1; // [1, 31]
-    let m = if mp < 10 { mp + 3 } else { mp - 9 }; // [1, 12]
-    let y = if m <= 2 { y + 1 } else { y };
-    (y as i32, m as u32, d as u32)
 }

@@ -30,18 +30,14 @@ impl BuiltSite {
 
 /// Create a Salvo router that serves static files from a directory.
 pub fn salvo_static_router(dir: impl AsRef<Path>) -> Result<Router> {
-    let dir = dir.as_ref();
-    let dir_str = dir.to_str().map(str::to_owned).ok_or_else(|| {
-        anyhow::anyhow!(
-            "Salvo static directory is not valid UTF-8 and cannot be served safely: {}",
-            dir.display()
-        )
-    })?;
-    Ok(Router::with_path("<**path>").get(
-        StaticDir::new([dir_str])
-            .defaults("index.html")
-            .auto_list(false),
-    ))
+    Ok(Router::with_path("{**path}").get(static_files(dir.as_ref())))
+}
+
+/// Serve directory indexes using the same settings as the local CLI.
+pub fn static_files(dir: &Path) -> StaticDir {
+    StaticDir::new(dir.to_path_buf())
+        .defaults("index.html")
+        .auto_list(false)
 }
 
 fn next_temp_site_dir() -> std::path::PathBuf {

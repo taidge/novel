@@ -68,7 +68,6 @@ impl DocsSource for DirSource {
 
     fn read_to_string(&self, relative_path: &str) -> NovelResult<String> {
         let path = self.source_path(relative_path)?;
-        // io::Error → NovelError::Io via the #[from] in the enum.
         Ok(std::fs::read_to_string(path)?)
     }
 

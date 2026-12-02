@@ -60,8 +60,13 @@ pub fn generate_json_feed(site: &BuiltSiteView) -> Option<String> {
             if let Some(ref s) = p.summary_html {
                 item["content_html"] = serde_json::Value::String(s.clone());
             }
-            if let Some(ref d) = p.published_at.as_ref().or(p.git_updated_at.as_ref()) {
-                item["date_published"] = serde_json::Value::String(format!("{}T00:00:00Z", d));
+            if let Some(date) = p
+                .published_at
+                .as_deref()
+                .or(p.git_updated_at.as_deref())
+                .and_then(crate::dates::feed_timestamp)
+            {
+                item["date_published"] = serde_json::Value::String(date);
             }
             if let Some(tags) = p.frontmatter.taxonomies.get("tags")
                 && !tags.is_empty()
@@ -123,9 +128,7 @@ pub fn generate_feed_xml(site: &BuiltSiteView) -> Option<String> {
         xml.push_str(&format!("    <title>{}</title>\n", xml_escape(&page.title)));
         xml.push_str(&format!("    <link href=\"{}\"/>\n", xml_escape(&url)));
         xml.push_str(&format!("    <id>{}</id>\n", xml_escape(&url)));
-        if let Some(ref date) = page.git_updated_at {
-            xml.push_str(&format!("    <updated>{}T00:00:00Z</updated>\n", date));
-        }
+        append_updated(&mut xml, page);
         if !page.description.is_empty() {
             xml.push_str(&format!(
                 "    <summary>{}</summary>\n",
@@ -182,11 +185,7 @@ pub fn generate_collection_feed_xml(site: &BuiltSiteView, collection: &str) -> O
         xml.push_str(&format!("    <title>{}</title>\n", xml_escape(&page.title)));
         xml.push_str(&format!("    <link href=\"{}\"/>\n", xml_escape(&url)));
         xml.push_str(&format!("    <id>{}</id>\n", xml_escape(&url)));
-        if let Some(ref date) = page.published_at {
-            xml.push_str(&format!("    <updated>{}T00:00:00Z</updated>\n", date));
-        } else if let Some(ref date) = page.git_updated_at {
-            xml.push_str(&format!("    <updated>{}T00:00:00Z</updated>\n", date));
-        }
+        append_updated(&mut xml, page);
         if let Some(ref summary) = page.summary_html {
             xml.push_str(&format!(
                 "    <summary type=\"html\">{}</summary>\n",
@@ -203,6 +202,19 @@ pub fn generate_collection_feed_xml(site: &BuiltSiteView, collection: &str) -> O
 
     xml.push_str("</feed>\n");
     Some(xml)
+}
+
+fn append_updated(xml: &mut String, page: &PageData) {
+    if let Some(date) = page
+        .frontmatter
+        .updated_at
+        .as_deref()
+        .or(page.git_updated_at.as_deref())
+        .or(page.published_at.as_deref())
+        .and_then(crate::dates::feed_timestamp)
+    {
+        xml.push_str(&format!("    <updated>{date}</updated>\n"));
+    }
 }
 
 fn xml_escape(s: &str) -> String {

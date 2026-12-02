@@ -21,7 +21,7 @@ $BinName    = "novel.exe"
 # Detect architecture
 $arch = switch ($env:PROCESSOR_ARCHITECTURE) {
     "AMD64" { "x86_64" }
-    "ARM64" { "aarch64" }
+    "ARM64" { Write-Err "No prebuilt ARM64 Windows archive is published. Install the native CLI with: cargo install --git https://github.com/taidge/novel --locked novel-cli" }
     default { Write-Err "unsupported arch: $($env:PROCESSOR_ARCHITECTURE)" }
 }
 $target = "$arch-pc-windows-msvc"

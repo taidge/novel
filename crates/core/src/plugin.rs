@@ -2,6 +2,48 @@ use novel_shared::config::SiteConfig;
 use novel_shared::{NavItem, PageData, SidebarItem};
 use std::collections::HashMap;
 use std::path::Path;
+use std::sync::{Arc, Mutex, MutexGuard};
+
+#[derive(Clone, Default)]
+pub(crate) struct PluginRegistry(Arc<Mutex<PluginSet>>);
+
+#[derive(Default)]
+pub(crate) struct PluginSet {
+    pub items: Vec<Box<dyn Plugin>>,
+    configuration: Vec<Option<serde_json::Value>>,
+}
+
+impl PluginRegistry {
+    pub fn lock(&self) -> MutexGuard<'_, PluginSet> {
+        self.0.lock().unwrap_or_else(|error| error.into_inner())
+    }
+}
+
+impl PluginSet {
+    pub fn prepare_build(&mut self, config: &mut SiteConfig) {
+        for plugin in &self.items {
+            plugin.on_config(config);
+        }
+        self.configuration.clear();
+        for plugin in &mut self.items {
+            let value = config.plugins.get(plugin.name());
+            plugin.configure(value);
+            self.configuration.push(value.cloned());
+        }
+    }
+
+    /// Reapply a site's captured configuration if another build has since used this registry.
+    pub fn for_output(&mut self, config: &SiteConfig, count: usize) -> &[Box<dyn Plugin>] {
+        for (plugin, previous) in self.items[..count].iter_mut().zip(&mut self.configuration) {
+            let value = config.plugins.get(plugin.name());
+            if value != previous.as_ref() {
+                plugin.configure(value);
+                *previous = value.cloned();
+            }
+        }
+        &self.items[..count]
+    }
+}
 
 /// A view into the fully-built site, passed to plugins during `on_build_complete`.
 pub struct BuiltSiteView<'a> {

@@ -1,89 +1,328 @@
-//! Filesystem removal helpers with short retry loops.
-//!
-//! Motivation: on Windows, anti-virus, the Search Indexer, or an IDE file
-//! watcher may briefly hold a handle on a file or directory that Novel is
-//! trying to delete, causing `os error 32` ("file in use"). A short, bounded
-//! retry loop makes `novel build` and `novel dev` much more reliable for end
-//! users without changing semantics on success.
-//!
-//! These helpers also sidestep the top-level output-directory watcher
-//! problem on Windows: instead of recursively deleting the output dir
-//! itself (which requires exclusive access and fails under an active
-//! `ReadDirectoryChangesW` watch), [`clean_dir_contents`] walks one level
-//! deep and deletes each entry individually — an operation that does not
-//! need the parent handle.
-//!
-//! Extracted from `lib.rs` in T-CODE-1.
+//! Stage a generation beside its destination, and keep the last generation until commit.
+//! A persistent lock inode coordinates writers and clean across processes, including after a crash.
+use anyhow::{Context, Result, ensure};
+use std::fs::{self, File};
+use std::io;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
 
-use std::path::Path;
+const OWNER: &[u8] = b"Novel output transaction v1\n";
 
-/// Remove every entry inside `path` without removing `path` itself.
-///
-/// Why not just `remove_dir_all` the whole output directory? On Windows, any
-/// process holding the top-level directory handle open via
-/// `ReadDirectoryChangesW` (VS Code, other IDEs, search indexers, file
-/// explorers) will make `remove_dir_all` or `rename` fail with `os error 32`
-/// for as long as that watcher lives, because Windows requires exclusive
-/// access to delete or rename a directory. Deleting the *contents* of the
-/// directory does not require ownership of the directory handle, so it works
-/// even under an active watcher — which is the common case during local
-/// development. Semantically this is equivalent: `write_to` re-creates every
-/// expected child afterwards.
-pub(crate) fn clean_dir_contents(path: &Path) -> std::io::Result<()> {
-    for entry in std::fs::read_dir(path)? {
-        let entry = entry?;
-        let child = entry.path();
-        let ft = entry.file_type()?;
-        if ft.is_dir() {
-            remove_dir_all_retry(&child)?;
-        } else {
-            remove_file_retry(&child)?;
+struct Publication {
+    output: PathBuf,
+    state: PathBuf,
+    _lock: File,
+}
+
+impl Publication {
+    fn open(output: &Path) -> Result<Self> {
+        let absolute = std::path::absolute(output)?;
+        let output = match fs::symlink_metadata(&absolute) {
+            Ok(meta) if is_link(&meta) => fs::canonicalize(absolute)?,
+            Ok(meta) => {
+                ensure!(
+                    meta.is_dir(),
+                    "output is not a directory: {}",
+                    absolute.display()
+                );
+                // A concurrent publisher may rename this directory before we take
+                // the lock. Its parent and the transaction path remain stable.
+                absolute
+            }
+            Err(e) if e.kind() == io::ErrorKind::NotFound => absolute,
+            Err(e) => return Err(e.into()),
+        };
+        let parent = output
+            .parent()
+            .context("output must have a parent directory")?;
+        let state = novel_shared::config::output_transaction_dir(&output)?;
+        fs::create_dir_all(parent)?;
+
+        if !state.try_exists()? {
+            // Expose a complete directory with an ownership marker, even with two first-time writers.
+            let initial = tempfile::Builder::new()
+                .prefix(".novel-publish-")
+                .tempdir_in(parent)?;
+            fs::write(initial.path().join("owner"), OWNER)?;
+            File::create(initial.path().join("lock"))?;
+            if let Err(error) = fs::rename(initial.path(), &state)
+                && !state.try_exists()?
+            {
+                return Err(error.into());
+            }
         }
+        ensure!(
+            plain_entry(&state, true)?
+                && plain_entry(&state.join("owner"), false)?
+                && plain_entry(&state.join("lock"), false)?
+                && fs::read(state.join("owner"))? == OWNER,
+            "cannot use existing transaction directory {}",
+            state.display()
+        );
+        let lock = File::options()
+            .read(true)
+            .write(true)
+            .open(state.join("lock"))?;
+        lock.lock()?;
+        let publication = Self {
+            output,
+            state,
+            _lock: lock,
+        };
+        for name in [
+            "previous",
+            "saved-entries",
+            "stage",
+            "obsolete",
+            "installing",
+        ] {
+            let entry = publication.state.join(name);
+            match fs::symlink_metadata(&entry) {
+                Ok(metadata) => ensure!(
+                    !is_link(&metadata)
+                        && if name == "installing" {
+                            metadata.is_file()
+                        } else {
+                            metadata.is_dir()
+                        },
+                    "unexpected entry in output transaction: {}",
+                    entry.display()
+                ),
+                Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+                Err(error) => return Err(error.into()),
+            }
+        }
+        publication.recover()?;
+        Ok(publication)
+    }
+
+    fn recover(&self) -> Result<()> {
+        let previous = self.state.join("previous");
+        if previous.try_exists()? {
+            if self.output.try_exists()? {
+                remove_dir(&previous)?;
+            } else {
+                rename(&previous, &self.output)?;
+            }
+        }
+
+        // A Windows watcher can hold the root directory open. Recover the alternate
+        // entry-by-entry transaction using its phase marker before any subsequent work.
+        let saved = self.state.join("saved-entries");
+        if saved.try_exists()? {
+            let installing = self.state.join("installing");
+            if installing.try_exists()? {
+                // All original entries are backed up at this phase. Remove only the
+                // incomplete replacement, then make restoration itself restartable.
+                for entry in fs::read_dir(&self.output)? {
+                    let path = entry?.path();
+                    if fs::symlink_metadata(&path)?.is_dir() {
+                        remove_dir(&path)?;
+                    } else {
+                        retry(|| fs::remove_file(&path))?;
+                    }
+                }
+                fs::remove_file(installing)?;
+            }
+            move_entries(&saved, &self.output)?;
+            fs::remove_dir(saved)?;
+        }
+        for name in ["stage", "obsolete"] {
+            let path = self.state.join(name);
+            if path.try_exists()? {
+                remove_dir(&path)?;
+            }
+        }
+        let marker = self.state.join("installing");
+        if marker.try_exists()? {
+            fs::remove_file(marker)?;
+        }
+        Ok(())
+    }
+
+    fn install(&self, stage: &Path) -> Result<()> {
+        if !self.output.try_exists()? {
+            return Ok(rename(stage, &self.output)?);
+        }
+        let previous = self.state.join("previous");
+        match rename(&self.output, &previous) {
+            Ok(()) => {
+                rename(stage, &self.output)?;
+            }
+            #[cfg(windows)]
+            Err(error) if is_sharing_violation(&error) => {
+                let saved = self.state.join("saved-entries");
+                fs::create_dir(&saved)?;
+                move_entries(&self.output, &saved)?;
+                fs::write(self.state.join("installing"), b"")?;
+                move_entries(stage, &self.output)?;
+                // This rename commits the replacement. Recovery never restores obsolete.
+                rename(&saved, &self.state.join("obsolete"))?;
+            }
+            Err(error) => return Err(error.into()),
+        }
+        Ok(())
+    }
+}
+
+fn plain_entry(path: &Path, directory: bool) -> io::Result<bool> {
+    let entry = fs::symlink_metadata(path)?;
+    Ok(!is_link(&entry)
+        && if directory {
+            entry.is_dir()
+        } else {
+            entry.is_file()
+        })
+}
+
+#[cfg(windows)]
+fn is_link(metadata: &fs::Metadata) -> bool {
+    use std::os::windows::fs::MetadataExt;
+    metadata.file_attributes() & 0x400 != 0 // FILE_ATTRIBUTE_REPARSE_POINT includes junctions.
+}
+
+#[cfg(not(windows))]
+fn is_link(metadata: &fs::Metadata) -> bool {
+    metadata.is_symlink()
+}
+
+fn move_entries(from: &Path, to: &Path) -> io::Result<()> {
+    for entry in fs::read_dir(from)?.collect::<io::Result<Vec<_>>>()? {
+        rename(&entry.path(), &to.join(entry.file_name()))?;
     }
     Ok(())
 }
 
-/// Retry wrapper around [`std::fs::remove_dir_all`] for *nested*
-/// subdirectories inside the output dir. Those subdirectories are not the
-/// ones held by a user-level file watcher, but they may still be touched
-/// briefly by antivirus / the Search Indexer during a rebuild, which can
-/// flake `remove_dir_all` with `os error 32`. A short retry loop makes the
-/// operation much more reliable for end users without changing semantics on
-/// success.
-pub(crate) fn remove_dir_all_retry(path: &Path) -> std::io::Result<()> {
-    retry_io(|| std::fs::remove_dir_all(path), path)
+fn rename(from: &Path, to: &Path) -> io::Result<()> {
+    retry(|| fs::rename(from, to))
 }
 
-/// Retry wrapper around [`std::fs::remove_file`] — same motivation as
-/// [`remove_dir_all_retry`].
-pub(crate) fn remove_file_retry(path: &Path) -> std::io::Result<()> {
-    retry_io(|| std::fs::remove_file(path), path)
+fn remove_dir(path: &Path) -> io::Result<()> {
+    retry(|| fs::remove_dir_all(path))
 }
 
-fn retry_io<F: FnMut() -> std::io::Result<()>>(mut op: F, path: &Path) -> std::io::Result<()> {
-    // Delays in milliseconds: 0, 25, 50, 100, 200, 400, 800 — ~1.6s total.
-    const DELAYS_MS: &[u64] = &[0, 25, 50, 100, 200, 400, 800];
+fn is_sharing_violation(error: &io::Error) -> bool {
+    cfg!(windows) && matches!(error.raw_os_error(), Some(5 | 32 | 33))
+}
 
-    let mut last_err = None;
-    for (attempt, delay) in DELAYS_MS.iter().enumerate() {
-        if *delay > 0 {
-            std::thread::sleep(std::time::Duration::from_millis(*delay));
-        }
-        match op() {
-            Ok(()) => return Ok(()),
-            // Already gone — treat as success.
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
-            Err(e) => {
-                if attempt + 1 < DELAYS_MS.len() {
-                    tracing::debug!(
-                        "fs op on {} attempt {} failed: {e}; retrying",
-                        path.display(),
-                        attempt + 1
-                    );
-                }
-                last_err = Some(e);
-            }
+fn retry(mut operation: impl FnMut() -> io::Result<()>) -> io::Result<()> {
+    for delay in [25, 50, 100, 200] {
+        match operation() {
+            Err(e) if is_sharing_violation(&e) => std::thread::sleep(Duration::from_millis(delay)),
+            result => return result,
         }
     }
-    Err(last_err.expect("at least one attempt runs"))
+    operation()
+}
+
+pub(crate) fn publish(output: &Path, write: impl FnOnce(&Path) -> Result<()>) -> Result<()> {
+    let publication = Publication::open(output)?;
+    let stage = publication.state.join("stage");
+    fs::create_dir(&stage)?;
+    if let Err(error) = write(&stage).and_then(|()| publication.install(&stage)) {
+        publication
+            .recover()
+            .with_context(|| format!("recovering output after: {error:#}"))?;
+        return Err(error);
+    }
+    if let Err(error) = publication.recover() {
+        tracing::warn!("Published site; previous generation cleanup will be retried: {error:#}");
+    }
+    Ok(())
+}
+
+/// Remove the published generation under the same lock used by writers.
+pub(crate) fn clean(output: &Path) -> Result<()> {
+    let publication = Publication::open(output)?;
+    if publication.output.try_exists()? {
+        remove_dir(&publication.output)?;
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn recovers_an_interrupted_directory_replacement() {
+        let root = tempfile::tempdir().unwrap();
+        let output = root.path().join("site");
+        fs::create_dir(&output).unwrap();
+        fs::write(output.join("old"), "live").unwrap();
+        {
+            let transaction = Publication::open(&output).unwrap();
+            fs::rename(&output, transaction.state.join("previous")).unwrap();
+            fs::create_dir(transaction.state.join("stage")).unwrap();
+        }
+        let _transaction = Publication::open(&output).unwrap();
+        assert_eq!(fs::read_to_string(output.join("old")).unwrap(), "live");
+    }
+
+    #[test]
+    fn interrupted_entry_installation_restores_original_files() {
+        let root = tempfile::tempdir().unwrap();
+        let output = root.path().join("site");
+        fs::create_dir(&output).unwrap();
+        {
+            let transaction = Publication::open(&output).unwrap();
+            let saved = transaction.state.join("saved-entries");
+            fs::create_dir(&saved).unwrap();
+            fs::write(saved.join("old"), "live").unwrap();
+            fs::write(transaction.state.join("installing"), "").unwrap();
+            fs::write(output.join("partial"), "incomplete").unwrap();
+        }
+        let _transaction = Publication::open(&output).unwrap();
+        assert!(output.join("old").is_file());
+        assert!(!output.join("partial").exists());
+    }
+
+    #[test]
+    fn concurrent_writers_publish_complete_generations() {
+        let root = tempfile::tempdir().unwrap();
+        let output = root.path().join("site");
+        let start = std::sync::Barrier::new(4);
+        std::thread::scope(|threads| {
+            for n in 0..4 {
+                let output = &output;
+                let start = &start;
+                threads.spawn(move || {
+                    start.wait();
+                    publish(output, |stage| {
+                        fs::write(stage.join("name"), n.to_string())?;
+                        fs::write(stage.join(n.to_string()), "ready")?;
+                        Ok(())
+                    })
+                    .unwrap();
+                });
+            }
+        });
+        let winner = fs::read_to_string(output.join("name")).unwrap();
+        assert!(output.join(winner).is_file());
+        assert_eq!(fs::read_dir(output).unwrap().count(), 2);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn publishes_while_a_directory_watcher_holds_the_output_root() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let root = tempfile::tempdir().unwrap();
+        let output = root.path().join("site");
+        fs::create_dir(&output).unwrap();
+        fs::write(output.join("old"), "v1").unwrap();
+        let watcher = File::options()
+            .read(true)
+            .share_mode(0x1 | 0x2) // share read/write but disallow rename of the root
+            .custom_flags(0x02000000) // FILE_FLAG_BACKUP_SEMANTICS opens a directory
+            .open(&output)
+            .unwrap();
+        publish(&output, |stage| {
+            fs::write(stage.join("new"), "v2")?;
+            Ok(())
+        })
+        .unwrap();
+        assert!(!output.join("old").exists());
+        assert_eq!(fs::read_to_string(output.join("new")).unwrap(), "v2");
+        drop(watcher);
+    }
 }

@@ -36,6 +36,7 @@ dark_mode = true
     let index_md = format!(
         r#"---
 layout: home
+description: An introduction to this documentation site.
 hero:
   name: {name_json}
   text: Fast & Simple Documentation
@@ -67,14 +68,18 @@ features:
     let guide_dir = docs_dir.join("guide");
     std::fs::create_dir_all(&guide_dir)?;
 
-    let getting_started = r#"# Getting Started
+    let getting_started = r#"---
+description: Install Novel, start a development server, and build this documentation site.
+---
+
+# Getting Started
 
 Welcome to your new documentation site!
 
 ## Installation
 
 ```bash
-cargo install --git https://github.com/taidge/novel --package novel-cli --locked
+cargo install --git https://github.com/taidge/novel --locked novel-cli
 ```
 
 ## Quick Start
@@ -108,7 +113,11 @@ Use frontmatter at the top of your files to set page metadata.
 "#;
     std::fs::write(guide_dir.join("getting-started.md"), getting_started)?;
 
-    let markdown_guide = r#"# Markdown Features
+    let markdown_guide = r#"---
+description: Examples of the Markdown features available in Novel.
+---
+
+# Markdown Features
 
 Novel supports standard Markdown with some extensions.
 
@@ -164,7 +173,10 @@ fn main() {
     std::fs::write(guide_dir.join("_meta.json"), meta)?;
 
     // .gitignore
-    std::fs::write(project_dir.join(".gitignore"), "dist/\ntarget/\n")?;
+    std::fs::write(
+        project_dir.join(".gitignore"),
+        "dist/\ntarget/\n.*.novel-publish/\n",
+    )?;
 
     info!("Created new project at: {}", project_dir.display());
     info!("  cd {} && novel dev", name);
@@ -215,9 +227,10 @@ mod tests {
 
         let guide = fs::read_to_string(root.join("site/docs/guide/getting-started.md"))
             .expect("generated guide should exist");
-        assert!(guide.contains(
-            "cargo install --git https://github.com/taidge/novel --package novel-cli --locked"
-        ));
+        assert!(
+            guide
+                .contains("cargo install --git https://github.com/taidge/novel --locked novel-cli")
+        );
 
         let _ = fs::remove_dir_all(root);
     }

@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::Path;
 
-const META_FILE: &str = ".novel-build.json";
+pub(crate) const META_FILE: &str = ".novel-build.json";
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub(crate) struct BuildSummary {

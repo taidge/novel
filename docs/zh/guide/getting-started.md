@@ -13,7 +13,7 @@ Novel 要求 Rust 1.94 或更高版本。crates.io 上的 `novel-cli` 名称属�
 因此请从本项目的 GitHub 仓库安装 CLI:
 
 ```bash
-cargo install --git https://github.com/taidge/novel --package novel-cli --locked
+cargo install --git https://github.com/taidge/novel --locked novel-cli
 ```
 
 ## 创建新项目

@@ -35,7 +35,7 @@ pub fn compile(cfg: &SassConfig, project_root: &Path, output_dir: &Path) -> Resu
         if let Some(parent) = output_path.parent() {
             std::fs::create_dir_all(parent)?;
         }
-        std::fs::write(&output_path, css)?;
+        crate::util::write_output(&output_path, css, input_rel)?;
         tracing::info!("Compiled SCSS: {} -> {}", input_rel, output_rel);
     }
     Ok(())

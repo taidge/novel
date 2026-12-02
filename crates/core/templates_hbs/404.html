@@ -4,15 +4,15 @@
     {{> _head }}
 </head>
 <body>
-    <a href="#main-content" class="skip-to-content">Skip to content</a>
+    <a href="#main-content" class="skip-to-content">{{ @root.ui.skip }}</a>
 
     {{#if site.theme.banner}}
     <div class="banner" id="site-banner">
         <div class="banner-inner">
-            {{#if site.theme.banner.url}}<a href="{{ site.theme.banner.url }}">{{ site.theme.banner.text }}</a>{{else}}{{ site.theme.banner.text }}{{/if}}
+            {{#if site.theme.banner.url}}<a href="{{ route_url @root.site.base site.theme.banner.url }}">{{ site.theme.banner.text }}</a>{{else}}{{ site.theme.banner.text }}{{/if}}
         </div>
         {{#if site.theme.banner.dismissible}}
-        <button class="banner-close" onclick="dismissBanner()" aria-label="Dismiss">&times;</button>
+        <button class="banner-close" onclick="dismissBanner()" aria-label="{{ @root.ui.dismiss }}">&times;</button>
         {{/if}}
     </div>
     {{/if}}
@@ -25,11 +25,11 @@
         <div id="main-content" class="not-found">
             <h1>{{ not_found_title }}</h1>
             <p>{{ not_found_message }}</p>
-            <a href="{{ site.base }}">Go Home</a>
+            <a href="{{ base_url }}">{{ @root.ui.home }}</a>
         </div>
     </div>
 
-    <button class="back-to-top" id="back-to-top" onclick="window.scrollTo({top:0,behavior:'smooth'})" aria-label="Back to top">
+    <button class="back-to-top" id="back-to-top" onclick="window.scrollTo({top:0,behavior:'smooth'})" aria-label="{{ @root.ui.top }}">
         <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><path d="M8 3l6 6H2z"/></svg>
     </button>
 

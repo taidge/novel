@@ -74,6 +74,18 @@ enum Commands {
     },
 }
 
+fn load_cli_site(root: &std::path::Path) -> Result<novel_core::DirNovel> {
+    Ok(novel_core::DirNovel::load(root)?
+        .plugin(novel_core::plugins::SitemapPlugin)
+        .plugin(novel_core::plugins::FeedPlugin)
+        .plugin(novel_core::plugins::SearchIndexPlugin)
+        .plugin(novel_core::plugins::LlmsTxtPlugin)
+        .plugin(novel_core::plugins::MarkdownMirrorPlugin)
+        .plugin(novel_core::plugins::PwaPlugin)
+        .plugin(novel_core::plugins::RobotsPlugin)
+        .plugin(novel_core::plugins::RedirectsPlugin))
+}
+
 #[tokio::main]
 async fn main() -> Result<()> {
     tracing_subscriber::fmt()
@@ -91,7 +103,7 @@ async fn main() -> Result<()> {
         }
         Commands::Build { drafts, future } => {
             info!("Building site...");
-            let mut novel = novel_core::DirNovel::load(&project_root)?;
+            let mut novel = load_cli_site(&project_root)?;
             {
                 // Apply CLI overrides for content config
                 let cfg = novel.config_mut();
@@ -102,23 +114,14 @@ async fn main() -> Result<()> {
                     cfg.content.future = true;
                 }
             }
-            let site = novel
-                .plugin(novel_core::plugins::SitemapPlugin)
-                .plugin(novel_core::plugins::FeedPlugin)
-                .plugin(novel_core::plugins::SearchIndexPlugin)
-                .plugin(novel_core::plugins::LlmsTxtPlugin)
-                .plugin(novel_core::plugins::MarkdownMirrorPlugin)
-                .plugin(novel_core::plugins::PwaPlugin)
-                .plugin(novel_core::plugins::RobotsPlugin)
-                .plugin(novel_core::plugins::RedirectsPlugin)
-                .build()?;
+            let site = novel.build()?;
             site.write_to_default_output()?;
         }
         Commands::Preview { port, host } => {
             info!("Previewing built site on http://{}:{}", host, port);
             let config = novel_shared::SiteConfig::load(&project_root)?;
             let output_dir = config.output_dir_checked(&project_root)?;
-            dev::serve_static(&output_dir, &host, port).await?;
+            dev::serve_static(&output_dir, &config.base, &host, port).await?;
         }
         Commands::Init { name } => {
             init::create_project(&project_root, &name)?;

@@ -9,15 +9,15 @@
     {{/if}}
 </head>
 <body>
-    <a href="#main-content" class="skip-to-content">Skip to content</a>
+    <a href="#main-content" class="skip-to-content">{{ @root.ui.skip }}</a>
 
     {{#if site.theme.banner}}
     <div class="banner" id="site-banner">
         <div class="banner-inner">
-            {{#if site.theme.banner.url}}<a href="{{ site.theme.banner.url }}">{{ site.theme.banner.text }}</a>{{else}}{{ site.theme.banner.text }}{{/if}}
+            {{#if site.theme.banner.url}}<a href="{{ route_url @root.site.base site.theme.banner.url }}">{{ site.theme.banner.text }}</a>{{else}}{{ site.theme.banner.text }}{{/if}}
         </div>
         {{#if site.theme.banner.dismissible}}
-        <button class="banner-close" onclick="dismissBanner()" aria-label="Dismiss">&times;</button>
+        <button class="banner-close" onclick="dismissBanner()" aria-label="{{ @root.ui.dismiss }}">&times;</button>
         {{/if}}
     </div>
     {{/if}}
@@ -44,13 +44,13 @@
 
                 {{#if page.prev_page}}
                 <nav class="prev-next">
-                    <a href="{{ page.prev_page.url }}" class="prev-next-link prev">
-                        <span class="prev-next-label">Previous</span>
+                    <a href="{{ route_url @root.site.base page.prev_page.url }}" class="prev-next-link prev">
+                        <span class="prev-next-label">{{ @root.ui.previous }}</span>
                         <span class="prev-next-title">{{ page.prev_page.title }}</span>
                     </a>
                     {{#if page.next_page}}
-                    <a href="{{ page.next_page.url }}" class="prev-next-link next">
-                        <span class="prev-next-label">Next</span>
+                    <a href="{{ route_url @root.site.base page.next_page.url }}" class="prev-next-link next">
+                        <span class="prev-next-label">{{ @root.ui.next }}</span>
                         <span class="prev-next-title">{{ page.next_page.title }}</span>
                     </a>
                     {{else}}
@@ -61,8 +61,8 @@
                 {{#if page.next_page}}
                 <nav class="prev-next">
                     <span></span>
-                    <a href="{{ page.next_page.url }}" class="prev-next-link next">
-                        <span class="prev-next-label">Next</span>
+                    <a href="{{ route_url @root.site.base page.next_page.url }}" class="prev-next-link next">
+                        <span class="prev-next-label">{{ @root.ui.next }}</span>
                         <span class="prev-next-title">{{ page.next_page.title }}</span>
                     </a>
                 </nav>
@@ -72,7 +72,7 @@
         </div>
     </div>
 
-    <button class="back-to-top" id="back-to-top" onclick="window.scrollTo({top:0,behavior:'smooth'})" aria-label="Back to top">
+    <button class="back-to-top" id="back-to-top" onclick="window.scrollTo({top:0,behavior:'smooth'})" aria-label="{{ @root.ui.top }}">
         <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><path d="M8 3l6 6H2z"/></svg>
     </button>
 

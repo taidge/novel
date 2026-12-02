@@ -59,9 +59,12 @@ pub fn process(cfg: &ImagesConfig, docs_root: &Path, output_dir: &Path) -> Resul
             std::fs::create_dir_all(&out_dir)?;
             let out_name = format!("{}-{}.{}", stem, w, ext_str);
             let out_path = out_dir.join(out_name);
-            if let Err(e) = resized.save(&out_path) {
-                tracing::warn!("image save failed for {}: {}", out_path.display(), e);
-            }
+            let mut file = std::io::BufWriter::new(crate::util::create_output(
+                &out_path,
+                &rel.display().to_string(),
+            )?);
+            resized.write_to(&mut file, image::ImageFormat::from_path(&out_path)?)?;
+            std::io::Write::flush(&mut file)?;
         }
     }
     tracing::info!("Image processing complete");
