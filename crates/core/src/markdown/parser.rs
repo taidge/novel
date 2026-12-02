@@ -5,7 +5,6 @@ use std::sync::LazyLock;
 use anyhow::Result;
 use gray_matter::Matter;
 use gray_matter::engine::YAML;
-use crate::types::{FrontMatter, PageData, RouteMeta, TocItem};
 use pulldown_cmark::{CodeBlockKind, CowStr, Event, Options, Parser, Tag, TagEnd, html};
 use regex::Regex;
 use slug::slugify;
@@ -14,7 +13,9 @@ use super::container::preprocess_containers;
 use super::file_embed::{parse_file_embed, read_embedded_file};
 use super::highlight::highlight_code;
 use crate::frontmatter::validate_frontmatter;
-use crate::plugin::ContainerDirective;
+use crate::model::content::FrontMatter;
+use crate::model::page::{RouteMeta, TocItem};
+use crate::plugin::{ContainerDirective, ParsedPage};
 use crate::util::html_escape;
 
 // Compile-time regex constants — built once per process, not per code fence.
@@ -93,19 +94,19 @@ impl MarkdownProcessor {
         self
     }
 
-    /// Process a markdown file into PageData
-    pub fn process_file(&self, file_path: &Path, route: RouteMeta) -> Result<PageData> {
+    /// Process a markdown file into parsed page content
+    pub fn process_file(&self, file_path: &Path, route: RouteMeta) -> Result<ParsedPage> {
         let raw_content = std::fs::read_to_string(file_path)?;
         self.process_string(&raw_content, file_path, route)
     }
 
-    /// Process a markdown string into PageData
+    /// Process a markdown string into parsed page content
     pub fn process_string(
         &self,
         raw_content: &str,
         file_path: &Path,
         route: RouteMeta,
-    ) -> Result<PageData> {
+    ) -> Result<ParsedPage> {
         // 1. Parse frontmatter
         let matter = Matter::<YAML>::new();
         let source = file_path.display().to_string();
@@ -396,26 +397,14 @@ impl MarkdownProcessor {
             summary_md.map(|md| render_simple_markdown(&md, &route.relative_path))
         };
 
-        let published_at = frontmatter.published_at.clone();
-
-        Ok(PageData {
+        Ok(ParsedPage {
             route,
             title,
             description,
             content_html,
             toc,
             frontmatter,
-            git_updated_at: None,
-            prev_page: None,
-            next_page: None,
-            reading_time: None,
-            word_count: None,
-            breadcrumbs: Vec::new(),
             summary_html,
-            collection: None,
-            published_at,
-            translations: Vec::new(),
-            version_links: Vec::new(),
         })
     }
 }
@@ -657,14 +646,13 @@ pub fn collect_internal_links(html: &str) -> Vec<String> {
 
 #[cfg(test)]
 mod tests {
-    use crate::types::RouteMeta;
-
     use super::*;
+    use crate::model::page::RouteMeta;
 
     fn route() -> RouteMeta {
         RouteMeta {
             route_path: "/test".to_string(),
-            absolute_path: "test.md".to_string(),
+            absolute_path: None,
             relative_path: "test.md".to_string(),
             page_name: "test".to_string(),
             locale: None,

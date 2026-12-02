@@ -76,15 +76,7 @@ enum Commands {
 }
 
 fn load_cli_site(root: &std::path::Path) -> Result<novel_core::DirNovel> {
-    Ok(novel_core::DirNovel::load(root)?
-        .plugin(novel_core::plugins::SitemapPlugin)
-        .plugin(novel_core::plugins::FeedPlugin)
-        .plugin(novel_core::plugins::SearchIndexPlugin)
-        .plugin(novel_core::plugins::LlmsTxtPlugin)
-        .plugin(novel_core::plugins::MarkdownMirrorPlugin)
-        .plugin(novel_core::plugins::PwaPlugin)
-        .plugin(novel_core::plugins::RobotsPlugin)
-        .plugin(novel_core::plugins::RedirectsPlugin))
+    Ok(novel_core::DirNovel::load(root)?.with_standard_plugins())
 }
 
 #[tokio::main]
@@ -121,7 +113,7 @@ async fn main() -> Result<()> {
         Commands::Preview { port, host } => {
             info!("Previewing built site on http://{}:{}", host, port);
             let config = novel_core::config::SiteConfig::load(&project_root)?;
-            let output_dir = config.output_dir_checked(&project_root)?;
+            let output_dir = novel_core::project::output_dir(&config, &project_root)?;
             dev::serve_static(&output_dir, &config.base, &host, port).await?;
         }
         Commands::Init { name } => {

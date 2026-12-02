@@ -1,10 +1,10 @@
 use std::path::{Component, Path, PathBuf};
 
 use minijinja::{Environment, Error as MiniJinjaError, ErrorKind, Value};
-use crate::config::SiteConfig;
 use rust_embed::Embed;
 
 use super::{RenderContext, TemplateRenderer};
+use crate::config::SiteConfig;
 use crate::error::{NovelError, NovelResult};
 use crate::plugin::Plugin;
 

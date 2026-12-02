@@ -15,10 +15,6 @@
 use std::path::PathBuf;
 
 use anyhow::Result;
-use novel_core::plugins::{
-    FeedPlugin, LlmsTxtPlugin, MarkdownMirrorPlugin, PwaPlugin, RedirectsPlugin, RobotsPlugin,
-    SearchIndexPlugin, SitemapPlugin,
-};
 use novel_core::{DirNovel, Novel};
 
 fn main() -> Result<()> {
@@ -61,14 +57,7 @@ fn main() -> Result<()> {
             t.footer = Some("Built with Novel — library example".into());
             t.show_git_updated_at = true;
         })
-        .plugin(SitemapPlugin)
-        .plugin(FeedPlugin)
-        .plugin(SearchIndexPlugin)
-        .plugin(LlmsTxtPlugin)
-        .plugin(MarkdownMirrorPlugin)
-        .plugin(PwaPlugin)
-        .plugin(RobotsPlugin)
-        .plugin(RedirectsPlugin)
+        .with_standard_plugins()
         .build()?;
 
     // Write the rendered site to disk.

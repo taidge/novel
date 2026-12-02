@@ -125,13 +125,16 @@ fn checked_output_rejects_links_leading_outside_the_project_or_into_sources() {
         output_dir: "linked/output".to_owned(),
         ..Default::default()
     };
-    assert!(config.output_dir_checked(project.path()).is_err());
+    assert!(novel_core::project::output_dir(&config, project.path()).is_err());
     let alias = project.path().join("alias");
     link_dir(&docs, &alias).unwrap();
     assert!(
-        config
-            .check_output_location(project.path(), &alias.join("uncreated/output"))
-            .is_err()
+        novel_core::project::check_output_location(
+            &config,
+            project.path(),
+            &alias.join("uncreated/output")
+        )
+        .is_err()
     );
 }
 

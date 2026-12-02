@@ -1,5 +1,5 @@
-use crate::types::{PageData, SearchIndexEntry, SearchSection};
-
+use crate::model::page::PageData;
+use crate::model::search::{SearchIndexEntry, SearchSection};
 use crate::util::strip_html_tags;
 
 /// Generate search index from all pages with section-level content splitting
@@ -24,7 +24,7 @@ pub fn generate_search_index(pages: &[PageData]) -> Vec<SearchIndexEntry> {
 }
 
 /// Extract content sections split by headings for section-level search
-fn extract_sections(html: &str, toc: &[crate::types::TocItem]) -> Vec<SearchSection> {
+fn extract_sections(html: &str, toc: &[crate::model::page::TocItem]) -> Vec<SearchSection> {
     if toc.is_empty() {
         return vec![];
     }

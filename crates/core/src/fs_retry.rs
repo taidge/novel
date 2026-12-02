@@ -36,7 +36,7 @@ impl Publication {
         let parent = output
             .parent()
             .context("output must have a parent directory")?;
-        let state = crate::config::output_transaction_dir(&output)?;
+        let state = crate::project::output_transaction_dir(&output)?;
         fs::create_dir_all(parent)?;
 
         if !state.try_exists()? {

@@ -3,6 +3,7 @@
 use std::path::Path;
 
 use anyhow::Result;
+
 use crate::config::SassConfig;
 
 /// Compile every entry in the config and write the resulting CSS to

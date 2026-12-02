@@ -2,9 +2,10 @@
 
 use std::collections::{BTreeMap, HashMap};
 
-use crate::types::PageData;
-use crate::config::TaxonomyConfig;
 use slug::slugify;
+
+use crate::config::TaxonomyConfig;
+use crate::model::page::PageData;
 
 /// `term -> Vec<page_index>` for one taxonomy.
 #[derive(Debug, Clone, Default)]

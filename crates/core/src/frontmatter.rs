@@ -1,7 +1,7 @@
 use anyhow::Result;
-use crate::types::{FrontMatter, HeadTag};
 
 use crate::dates::validate_frontmatter_dates;
+use crate::model::content::{FrontMatter, HeadTag};
 
 pub(crate) fn validate_frontmatter(frontmatter: &FrontMatter, source: &str) -> Result<()> {
     validate_frontmatter_dates(frontmatter, source)?;
@@ -145,9 +145,8 @@ fn is_safe_url(value: &str) -> bool {
 mod tests {
     use std::collections::HashMap;
 
-    use crate::types::{FrontMatter, HeadTag};
-
     use super::validate_frontmatter;
+    use crate::model::content::{FrontMatter, HeadTag};
 
     fn tag(name: &str, attrs: &[(&str, &str)], content: Option<&str>) -> HeadTag {
         HeadTag {

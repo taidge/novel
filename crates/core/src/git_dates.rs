@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::{Arc, Mutex};
 
-use crate::types::PageData;
+use crate::model::page::PageData;
 
 type Dates = Arc<HashMap<PathBuf, String>>;
 

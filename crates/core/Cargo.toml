@@ -1,6 +1,6 @@
 [package]
 name = "novel-core"
-version = "0.7.1"
+version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 description = "Core static site generation engine for Novel."
@@ -10,7 +10,22 @@ repository.workspace = true
 
 [features]
 default = ["engine"]
-engine = ["dep:time", "dep:pulldown-cmark", "dep:percent-encoding", "dep:gray_matter", "dep:syntect", "dep:walkdir", "dep:minijinja", "dep:tracing", "dep:thiserror", "dep:rayon", "dep:tempfile", "dep:slug", "dep:regex", "dep:rust-embed"]
+engine = [
+    "dep:gray_matter",
+    "dep:minijinja",
+    "dep:percent-encoding",
+    "dep:pulldown-cmark",
+    "dep:rayon",
+    "dep:regex",
+    "dep:rust-embed",
+    "dep:slug",
+    "dep:syntect",
+    "dep:tempfile",
+    "dep:thiserror",
+    "dep:time",
+    "dep:tracing",
+    "dep:walkdir",
+]
 salvo = ["engine", "dep:salvo"]
 tera = ["engine", "dep:tera", "dep:tera-contrib"]
 handlebars = ["engine", "dep:handlebars"]

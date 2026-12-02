@@ -140,8 +140,8 @@ impl LocalFiles {
 fn rebuild(project_root: &Path) -> Result<(Output, Vec<(PathBuf, RecursiveMode)>)> {
     let site = crate::load_cli_site(project_root)?.build()?;
     let config = site.config();
-    let dir = config.output_dir_checked(project_root)?;
-    let docs = config.docs_root_checked(project_root)?;
+    let dir = novel_core::project::output_dir(config, project_root)?;
+    let docs = novel_core::project::docs_root(config, project_root)?;
     let inputs = collect_watch_paths(project_root, config, &docs);
     site.write_to_default_output()?;
     Ok((

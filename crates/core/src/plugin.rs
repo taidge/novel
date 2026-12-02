@@ -1,9 +1,13 @@
+mod page;
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::{Arc, Mutex, MutexGuard};
 
+pub use page::{PageInputs, ParsedPage, VirtualPage};
+
 use crate::config::SiteConfig;
-use crate::types::{NavItem, PageData, SidebarItem};
+use crate::model::navigation::{NavItem, SidebarItem};
+use crate::model::page::PageData;
 
 #[derive(Clone, Default)]
 pub(crate) struct PluginRegistry(Arc<Mutex<PluginSet>>);
@@ -46,7 +50,7 @@ impl PluginSet {
     }
 }
 
-/// A view into the fully-built site, passed to plugins during `on_build_complete`.
+/// Borrowed site data for navigation and output hooks. Navigation hooks run per scope.
 pub struct BuiltSiteView<'a> {
     pub config: &'a SiteConfig,
     pub pages: &'a [PageData],
@@ -77,12 +81,14 @@ pub trait Plugin: Send + Sync {
         markdown
     }
 
-    /// Transform rendered HTML after markdown parsing.
-    fn transform_html(&self, html: String, _page: &PageData) -> String {
-        html
+    /// Replace the body HTML of a parsed source page. Each plugin sees previous replacements.
+    /// Returning `None` keeps the current body. Markdown and Typst both use this hook.
+    fn transform_html(&self, _page: &ParsedPage) -> Option<String> {
+        None
     }
 
-    /// Called after each page is built.
+    /// Observe each published content page, including virtual pages, once after site validation.
+    /// Navigation, translations and version links have been resolved at this point.
     fn on_page_built(&self, _page: &PageData) {}
 
     /// Transform the navigation items after they are generated.
@@ -99,8 +105,9 @@ pub trait Plugin: Send + Sync {
         sidebar
     }
 
-    /// Generate virtual pages that don't correspond to source files.
-    fn generate_pages(&self, _site: &BuiltSiteView) -> Vec<PageData> {
+    /// Supply extra content pages for the current scope before navigation is derived.
+    /// All plugins see the same visible source pages. Virtual pages follow publication rules.
+    fn generate_pages(&self, _input: &PageInputs) -> Vec<VirtualPage> {
         vec![]
     }
 
@@ -112,8 +119,8 @@ pub trait Plugin: Send + Sync {
         vec![]
     }
 
-    /// Register custom template helpers / filters / globals on the
-    /// minijinja environment.
+    /// Register helpers on the built-in MiniJinja renderer during initialization.
+    /// Other renderers configure their own template backends.
     fn register_template_helpers(&self, _env: &mut minijinja::Environment<'static>) {}
 
     /// Return custom container directives provided by this plugin.

@@ -17,3 +17,17 @@ pub use redirects::RedirectsPlugin;
 pub use robots::RobotsPlugin;
 pub use search_index::SearchIndexPlugin;
 pub use sitemap::SitemapPlugin;
+
+/// Output plugins enabled by the CLI. Builders register these only on request.
+pub(crate) fn standard_plugins() -> [Box<dyn crate::plugin::Plugin>; 8] {
+    [
+        Box::new(SitemapPlugin),
+        Box::new(FeedPlugin),
+        Box::new(SearchIndexPlugin),
+        Box::new(LlmsTxtPlugin),
+        Box::new(MarkdownMirrorPlugin),
+        Box::new(PwaPlugin),
+        Box::new(RobotsPlugin),
+        Box::new(RedirectsPlugin),
+    ]
+}

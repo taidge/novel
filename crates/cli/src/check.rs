@@ -58,18 +58,18 @@ pub fn run_check(project_root: &Path) -> Result<()> {
 }
 
 fn collect_sidebar_links<'a>(
-    items: &'a [novel_core::types::SidebarItem],
+    items: &'a [novel_core::model::navigation::SidebarItem],
     links: &mut HashSet<&'a str>,
 ) {
     for item in items {
         match item {
-            novel_core::types::SidebarItem::Link { url, .. } => {
+            novel_core::model::navigation::SidebarItem::Link { url, .. } => {
                 links.insert(url.as_str());
             }
-            novel_core::types::SidebarItem::Group { items, .. } => {
+            novel_core::model::navigation::SidebarItem::Group { items, .. } => {
                 collect_sidebar_links(items, links);
             }
-            novel_core::types::SidebarItem::Divider => {}
+            novel_core::model::navigation::SidebarItem::Divider => {}
         }
     }
 }

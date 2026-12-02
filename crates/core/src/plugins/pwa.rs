@@ -181,9 +181,8 @@ fn js_filename(site: &BuiltSiteView) -> String {
 
 #[cfg(test)]
 mod tests {
-    use crate::config::SiteConfig;
-
     use super::*;
+    use crate::config::SiteConfig;
     use crate::plugin::BuiltSiteView;
 
     #[test]
@@ -205,12 +204,12 @@ mod tests {
     #[test]
     fn revises_the_scoped_cache_when_page_text_changes_at_the_same_url() {
         let config = SiteConfig::default();
-        let mut page: crate::types::PageData = serde_json::from_value(serde_json::json!({
-            "route": { "route_path": "/guide", "absolute_path": "guide.md", "relative_path": "guide.md", "page_name": "guide" },
+        let mut page: crate::model::page::PageData = serde_json::from_value(serde_json::json!({
+            "route": { "route_path": "/guide", "absolute_path": null, "relative_path": "guide.md", "page_name": "guide" },
             "title": "Guide", "description": "", "content_html": "<p>old</p>", "toc": [], "frontmatter": {}
         })).unwrap();
         let sidebar = std::collections::HashMap::new();
-        let render = |page: &crate::types::PageData| {
+        let render = |page: &crate::model::page::PageData| {
             generate_service_worker(&BuiltSiteView {
                 config: &config,
                 pages: std::slice::from_ref(page),

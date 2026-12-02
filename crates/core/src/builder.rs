@@ -1,20 +1,21 @@
 use std::collections::HashMap;
 use std::path::Path;
 
-use crate::config::SiteConfig;
-use crate::types::{NavItem, PageData, PageLink, SidebarItem};
 use rayon::prelude::*;
 use tracing::info;
 
+use crate::config::SiteConfig;
 use crate::error::{NovelError, NovelResult};
 use crate::markdown::MarkdownProcessor;
-use crate::plugin::{BuiltSiteView, Plugin};
-use crate::post_process::{ListPage, TermsPage, generated_pages, published_pages};
+use crate::model::navigation::{NavItem, PageLink, SidebarItem};
+use crate::model::page::PageData;
+use crate::plugin::{BuiltSiteView, PageInputs, ParsedPage, Plugin};
+use crate::post_process::{ListPage, TermsPage, generated_pages};
 use crate::routing::scan_routes;
 use crate::sidebar::{generate_nav, generate_sidebar};
 use crate::source::DocsSource;
 use crate::typst_processor::TypstProcessor;
-use crate::util::{safe_join_relative, strip_html_tags};
+use crate::util::safe_join_relative;
 
 /// Internal build result
 pub(crate) struct BuildResult {
@@ -64,7 +65,7 @@ pub(crate) fn build_pages(
     // Check typst CLI availability once if there are .typ files
     info!("Scanning routes...");
     let files = source.list_files();
-    let routes = scan_routes(&files);
+    let routes = scan_routes(&files, source_root)?;
     info!("Found {} routes", routes.len());
 
     let has_typst_routes = routes.iter().any(|r| r.relative_path.ends_with(".typ"));
@@ -113,7 +114,7 @@ pub(crate) fn build_pages(
     // Process all pages in parallel (CPU bound). `into_par_iter` consumes
     // `route_contents` so each `(route, content)` can be moved into the
     // closure without extra clones (T-PERF-2).
-    let processed_pages: Vec<Result<PageData, String>> = route_contents
+    let processed_pages: Vec<Result<ParsedPage, String>> = route_contents
         .into_par_iter()
         .map(|(route, content)| {
             // `relative_path` is kept as an owned String so it remains
@@ -140,18 +141,11 @@ pub(crate) fn build_pages(
 
             match page_result {
                 Ok(mut page) => {
-                    // Plugin: transform_html (applies to both markdown and typst)
-                    for p in plugins {
-                        let html = std::mem::take(&mut page.content_html);
-                        page.content_html = p.transform_html(html, &page);
+                    for plugin in plugins {
+                        if let Some(html) = plugin.transform_html(&page) {
+                            page.content_html = html;
+                        }
                     }
-
-                    // Compute word count and reading time
-                    let plain_text = strip_html_tags(&page.content_html);
-                    let wc = plain_text.split_whitespace().count() as u32;
-                    page.word_count = Some(wc);
-                    page.reading_time = Some((wc / 200).max(1));
-
                     Ok(page)
                 }
                 Err(e) => Err(format!("{}: {}", relative_path, e)),
@@ -177,17 +171,53 @@ pub(crate) fn build_pages(
     }
 
     let collections = crate::content::discover_collections(source, &files)?;
-    let mut hidden_routes: std::collections::HashSet<_> = pages
-        .iter()
-        .map(|p| p.route.route_path.trim_end_matches('/').to_owned())
-        .collect();
-    let mut pages = published_pages(config, pages, &collections);
-    for page in &pages {
-        hidden_routes.remove(page.route.route_path.trim_end_matches('/'));
-        for plugin in plugins {
-            plugin.on_page_built(page);
+    let now = time::OffsetDateTime::now_utc();
+    let mut hidden_routes = std::collections::HashSet::new();
+    let mut retain_published = |page: &mut ParsedPage| {
+        let group = crate::content::collection_for_page(&page.route.route_path, &collections);
+        if crate::content::is_published(&page.frontmatter, &config.content, now)
+            && group.is_none_or(|(_, collection)| collection.config.publish)
+        {
+            if let Some((_, collection)) = group {
+                page.frontmatter
+                    .layout
+                    .get_or_insert_with(|| collection.config.layout.clone());
+            }
+            true
+        } else {
+            hidden_routes.insert(page.route.route_path.trim_end_matches('/').to_owned());
+            false
+        }
+    };
+    pages.retain_mut(&mut retain_published);
+    let input = PageInputs {
+        config,
+        pages: &pages,
+        project_root,
+    };
+    let mut virtual_pages = Vec::new();
+    for plugin in plugins {
+        for virtual_page in plugin.generate_pages(&input) {
+            let mut page = virtual_page.into_parsed().map_err(|e| NovelError::Plugin {
+                plugin: plugin.name().to_owned(),
+                message: e.to_string(),
+            })?;
+            if retain_published(&mut page) {
+                virtual_pages.push(page);
+            }
         }
     }
+    pages.extend(virtual_pages);
+    let mut pages: Vec<_> = pages
+        .into_iter()
+        .map(|page| {
+            hidden_routes.remove(page.route.route_path.trim_end_matches('/'));
+            let collection =
+                crate::content::collection_for_page(&page.route.route_path, &collections)
+                    .map(|(name, _)| name.clone());
+            page.into_page(collection)
+        })
+        .collect();
 
     // Sort by route path for deterministic ordering
     pages.sort_by(|a, b| a.route.route_path.cmp(&b.route.route_path));
@@ -233,24 +263,6 @@ pub(crate) fn build_pages(
         sidebar = p.transform_sidebar(sidebar, &view);
     }
 
-    // Plugin: generate_pages (virtual pages)
-    let mut virtual_pages_collected = Vec::new();
-    for p in plugins {
-        let view = BuiltSiteView {
-            config,
-            pages: &pages,
-            nav: &nav,
-            sidebar: &sidebar,
-            project_root,
-        };
-        let vp = p.generate_pages(&view);
-        virtual_pages_collected.extend(vp);
-    }
-    pages.extend(published_pages(
-        config,
-        virtual_pages_collected,
-        &collections,
-    ));
     let (list_pages, terms_pages) = generated_pages(config, &pages, &collections);
 
     Ok(BuildResult {

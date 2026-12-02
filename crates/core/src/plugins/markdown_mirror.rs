@@ -1,9 +1,10 @@
 use std::path::Path;
 
-use crate::types::PageData;
-
+use crate::model::page::PageData;
 use crate::plugin::{BuiltSiteView, Plugin};
-use crate::plugins::llms_txt::{is_public_page, page_source_markdown};
+use crate::plugins::llms_txt::{
+    is_public_page, markdown_without_frontmatter, read_markdown_source,
+};
 use crate::util::{join_base_path, join_site_url, strip_html_tags};
 
 pub struct MarkdownMirrorPlugin;
@@ -43,15 +44,12 @@ pub fn markdown_url_for_route(site: &BuiltSiteView, route_path: &str) -> String 
 }
 
 fn markdown_for_page(site: &BuiltSiteView, page: &PageData) -> String {
-    if let Some(source) = page_source_markdown(site, page) {
-        if site.config.markdown_mirror.strip_frontmatter {
-            return source;
-        }
-        if let Some(path) = crate::plugins::llms_txt::page_source_path(site, page)
-            && let Ok(raw) = std::fs::read_to_string(path)
-        {
-            return raw;
-        }
+    if let Some(source) = read_markdown_source(site, page) {
+        return if site.config.markdown_mirror.strip_frontmatter {
+            markdown_without_frontmatter(&source).trim().to_string()
+        } else {
+            source
+        };
     }
 
     let mut out = String::new();
@@ -82,9 +80,8 @@ fn markdown_output_path(route_path: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use crate::config::SiteConfig;
-
     use super::*;
+    use crate::config::SiteConfig;
     use crate::plugin::BuiltSiteView;
 
     #[test]
