@@ -1,6 +1,6 @@
 # Novel
 
-[English](./README.md) | [简体中文](./README.zh.md)
+[English](https://github.com/taidge/novel/blob/main/README.md) | [简体中文](https://github.com/taidge/novel/blob/main/README.zh.md)
 
 **A fast static documentation site generator built with Rust — run standalone or embed as a library.**
 
@@ -136,17 +136,17 @@ let page = site.page("/guide/intro").unwrap();
 let html = site.render_page(page)?;
 ```
 
-See [docs/en/guide/library.md](./docs/en/guide/library.md) for the full API reference.
+See [docs/en/guide/library.md](https://github.com/taidge/novel/blob/main/docs/en/guide/library.md) for the full API reference.
 
 ## Workspace Layout
 
 Novel is a Cargo workspace with three crates:
 
-| Crate | Description |
-|-------|-------------|
-| `crates/shared` | Shared types and configuration |
-| `crates/core`   | Site building and rendering engine |
-| `crates/cli`    | The `novel` command-line binary |
+| Package | Directory | Use |
+|---------|-----------|-----|
+| `novel` | `crates/cli` | Install the command-line site generator. |
+| `novel-core` | `crates/core` | Embed the build and rendering engine or implement plugins. |
+| `novel-shared` | `crates/shared` | Use site configuration, page and navigation types without the rendering engine. |
 
 ## Documentation
 
@@ -159,4 +159,4 @@ Full documentation lives in the `docs/` directory and can be built with `novel b
 
 ## License
 
-Licensed under the [Apache License, Version 2.0](./LICENSE).
+Licensed under the [Apache License, Version 2.0](https://github.com/taidge/novel/blob/main/LICENSE).

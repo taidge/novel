@@ -4,7 +4,7 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 description = "Command-line interface for the Novel static documentation site generator."
-readme = "../../README.md"
+readme.workspace = true
 license.workspace = true
 repository.workspace = true
 
@@ -14,8 +14,8 @@ path = "src/main.rs"
 
 [dependencies]
 http-body-util = "0.1"
-novel-shared = { version = "0.7.0", path = "../shared" }
-novel-core = { version = "0.7.0", path = "../core", features = ["salvo", "sass", "images", "tera", "handlebars"] }
+novel-shared = { version = "0.7.1", path = "../shared" }
+novel-core = { version = "0.7.1", path = "../core", features = ["salvo", "sass", "images", "tera", "handlebars"] }
 clap = { workspace = true }
 tokio = { workspace = true }
 salvo = { workspace = true }

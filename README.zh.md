@@ -142,11 +142,11 @@ let html = site.render_page(page)?;
 
 Novel 是一个 Cargo 工作空间，包含三个 crate：
 
-| Crate | 说明 |
-|-------|------|
-| `crates/shared` | 共享类型与配置 |
-| `crates/core`   | 站点构建和渲染引擎 |
-| `crates/cli`    | `novel` 命令行二进制 |
+| 包名 | 目录 | 用途 |
+|------|------|------|
+| `novel` | `crates/cli` | 安装站点生成器的命令行工具。 |
+| `novel-core` | `crates/core` | 在 Rust 应用中嵌入构建与渲染引擎，或实现插件。 |
+| `novel-shared` | `crates/shared` | 在无需渲染引擎时使用站点配置、页面和导航类型。 |
 
 ## 文档
 

@@ -1,9 +1,10 @@
 [package]
 name = "novel-shared"
-version.workspace = true
+version = "0.7.1"
 edition.workspace = true
 rust-version.workspace = true
 description = "Shared configuration and data types for Novel."
+readme.workspace = true
 license.workspace = true
 repository.workspace = true
 
