@@ -11,8 +11,34 @@ Novel 可以作为 CLI 独立运行,也可以作为库嵌入到你自己的 Rust
 
 ```toml title="Cargo.toml"
 [dependencies]
-novel-core = "0.7"
+novel-core = "0.8"
 ```
+
+## 从 0.7 升级
+
+`novel` CLI 的安装命令保持一致。Rust 宿主和插件统一依赖 `novel-core`，两者需一起升级，以便使用同一版本的 trait 和数据类型。
+
+| 0.7 的导入或操作 | 0.8 的导入或操作 |
+| --- | --- |
+| `novel_shared::config::SiteConfig` | `novel_core::config::SiteConfig` |
+| `novel_shared::types::{FrontMatter, Hero}` | `novel_core::model::content::{FrontMatter, Hero}` |
+| `novel_shared::types::{PageData, RouteMeta, TocItem}` | `novel_core::model::page::{PageData, RouteMeta, TocItem}` |
+| `novel_shared::types::{NavItem, SidebarItem}` | `novel_core::model::navigation::{NavItem, SidebarItem}` |
+| `novel_shared::types::SearchIndexEntry` | `novel_core::model::search::SearchIndexEntry` |
+| `SiteConfig` 上检查源目录、输出目录的方法 | `novel_core::project::{docs_root, output_dir, check_output_location}` |
+
+配置编辑器和索引读取器可声明 `novel-core = { version = "0.8", default-features = false }`。如果宿主以前在 0.7 关闭默认特性后仍用库建站，升级时需要开启 `engine` 或恢复默认特性。`RouteMeta::relative_path` 是内容在当前语言和版本目录下的源文件标识。`absolute_path` 现在是 `Option<PathBuf>`，磁盘源包含绝对路径，嵌入页和虚拟页取 `None`。
+
+轻量模型还提供 `model::content::CollectionConfig`（`_collection.toml`）、`model::navigation::MetaEntry`（`_meta.json`）和 `model::content::FrontMatter`（作者填写的页头元数据）。
+
+### 插件和渲染器迁移
+
+- `transform_html(&self, page: &ParsedPage) -> Option<String>` 接收解析后的源页面。读取 `page.content_html`，返回 `Some(html)` 替换正文，返回 `None` 保留当前正文。
+- `generate_pages(&self, input: &PageInputs<'_>) -> Vec<VirtualPage>` 在每个内容作用域执行一次，只接收其中可见的源页面。插件用 `VirtualPage::new("/reference", "参考", html)` 提供当前作用域的路由、标题和正文。Novel 统一处理发布条件、导航与路由冲突检查。
+- `on_page_built(&self, page: &PageData)` 在整站校验通过后接收最终页面，此时可以读取上下篇、翻译和版本链接。`ParsedPage`、`PageInputs` 和 `VirtualPage` 均从 `novel_core::plugin` 导入。
+  翻译与版本通过源文件标识匹配，虚拟页没有源文件，因此这两个列表为空。
+- 嵌入式构建通过 `.with_standard_plugins()` 使用 CLI 的输出插件，也可用 `.plugin(my_plugin)` 单独注册扩展。
+- 两个 builder 都可以用 `.with_renderer(renderer)` 接入 `novel_core::template::TemplateRenderer` 实现。普通页面、列表和错误页均使用 `RenderContext<'_>` 传递模板数据，分页类型可从 `template::Paginator` 和 `template::PageRef` 导入。`Plugin::register_template_helpers` 用于扩展内置 MiniJinja 后端。
 
 ## 快速开始
 
@@ -135,20 +161,22 @@ if let Some(xml) = site.feed_xml() {
 以下是一个使用 Axum 的最小示例:
 
 ```rust title="server.rs"
+use std::sync::Arc;
+
 use axum::{Router, routing::get, extract::Path, response::Html};
 use novel_core::{DirNovel, Novel};
 
 #[tokio::main]
 async fn main() {
     // 在启动时构建一次
-    let site = DirNovel::new("docs")
+    let site = Arc::new(DirNovel::new("docs")
         .title("My App Docs")
         .build()
-        .expect("failed to build docs");
+        .expect("failed to build docs"));
 
     // 提供页面
     let app = Router::new()
-        .route("/docs/*path", get(move |Path(path): Path<String>| {
+        .route("/docs/{*path}", get(move |Path(path): Path<String>| {
             let route = format!("/{}", path);
             let html = site.page(&route)
                 .and_then(|p| site.render_page(p).ok())
@@ -162,9 +190,6 @@ async fn main() {
 }
 ```
 
-::: tip
-`BuiltSite` 结构体是 `Send` 但不是 `Sync`(由于模板引擎的限制)。如果你需要在多个处理器之间共享访问,请将它包装在 `Arc<BuiltSite>` 中,或者在热更新场景下按请求重新构建。
-:::
 
 ### 直接集成 Salvo
 
@@ -172,7 +197,7 @@ async fn main() {
 
 ```toml title="Cargo.toml"
 [dependencies]
-novel-core = { version = "0.7", features = ["salvo"] }
+novel-core = { version = "0.8", features = ["salvo"] }
 ```
 
 ```rust

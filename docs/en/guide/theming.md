@@ -234,7 +234,7 @@ Two helpers are registered on every render:
        sizes="(max-width: 600px) 100vw, 50vw">
   ```
 
-Plugins can register additional helpers — see the `Plugin::register_template_helpers` hook in the [library guide](./library.md).
+MiniJinja plugins can register additional helpers — see the `Plugin::register_template_helpers` hook in the [library guide](./library.md).
 
 ## 5. Theme packs (reusable themes)
 
@@ -271,7 +271,7 @@ template_engine = "tera"        # or "handlebars" or "minijinja" (default)
 
 Each engine has its own built-in template set under `crates/core/templates_tera/` and `crates/core/templates_hbs/`. Overrides in your project `templates/` folder must match the syntax of the engine you pick.
 
-Novel 0.7 uses MiniJinja 3 and Tera 2. Check custom templates against the selected engine when upgrading. The Tera renderer registers the date, URL encoding, and JSON filters used by existing themes.
+Novel 0.8 uses MiniJinja 3 and Tera 2. Check custom templates against the selected engine when upgrading. The Tera renderer registers the date, URL encoding, and JSON filters used by existing themes.
 
 ## 7. Custom assets (CSS / JS)
 

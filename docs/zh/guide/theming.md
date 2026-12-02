@@ -234,7 +234,7 @@ my-site/
        sizes="(max-width: 600px) 100vw, 50vw">
   ```
 
-插件可以注册额外的辅助函数 —— 参见[库指南](./library.md)中的 `Plugin::register_template_helpers` 钩子。
+使用 MiniJinja 的插件可以注册额外的辅助函数 —— 参见[库指南](./library.md)中的 `Plugin::register_template_helpers` 钩子。
 
 ## 5. 主题包(可复用主题)
 
@@ -271,7 +271,7 @@ template_engine = "tera"        # 或 "handlebars" 或 "minijinja"(默认)
 
 每种引擎都有自己的一套内置模板,分别位于 `crates/core/templates_tera/` 和 `crates/core/templates_hbs/`。你项目 `templates/` 文件夹中的覆盖必须使用与你所选引擎匹配的语法。
 
-Novel 0.7 使用 MiniJinja 3 和 Tera 2。升级时请使用所选引擎检查自定义模板。Tera 渲染器已注册旧主题常用的日期、URL 编码和 JSON 过滤器。
+Novel 0.8 使用 MiniJinja 3 和 Tera 2。升级时请使用所选引擎检查自定义模板。Tera 渲染器已注册旧主题常用的日期、URL 编码和 JSON 过滤器。
 
 ## 7. 自定义资源(CSS / JS)
 

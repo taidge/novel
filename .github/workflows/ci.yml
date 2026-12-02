@@ -56,6 +56,31 @@ jobs:
       - name: Lint the standalone core library with default features
         run: cargo clippy --locked -p novel-core --all-targets -- -D warnings
 
+  consumers:
+    name: library consumers (Rust 1.96)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: 1.96.0
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+      - name: Test the standalone configuration and data models
+        run: |
+          cargo clippy --locked -p novel-core --no-default-features --all-targets -- -D warnings
+          cargo test --locked -p novel-core --no-default-features
+          cargo run --locked -p library-consumer
+      - name: Check the lightweight dependency graph
+        run: |
+          cargo tree --locked -p library-consumer -e normal,build --prefix none --format '{p}' > dependencies.txt
+          if grep -E '^(clap|notify|tokio|salvo|pulldown-cmark|syntect|rayon|minijinja|tera|handlebars|image|grass) ' dependencies.txt; then
+            echo 'An engine or CLI dependency is present in the lightweight consumer' >&2
+            exit 1
+          fi
+      - name: Build and render through an external plugin
+        run: cargo run --locked -p library-consumer --features engine
+
   audit:
     name: dependency audit
     runs-on: ubuntu-latest
@@ -93,6 +118,10 @@ jobs:
           fetch-depth: 0
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
+      - name: Check the public Rust API documentation
+        env:
+          RUSTDOCFLAGS: "-D warnings"
+        run: cargo doc --locked -p novel-core --no-deps --all-features
       - name: Test browser search interactions
         run: node --test crates/core/tests/site-ui.test.cjs
       - name: Install novel CLI from the checked-out Git revision
@@ -112,4 +141,4 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - name: Verify all publishable crates
-        run: cargo package --locked -p novel-shared -p novel-core -p novel
+        run: cargo package --locked -p novel-core -p novel
