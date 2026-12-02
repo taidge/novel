@@ -1,8 +1,9 @@
+use std::path::Path;
+use std::sync::atomic::{AtomicU64, Ordering};
+
 use anyhow::{Context, Result};
 use salvo::prelude::*;
 use salvo::serve_static::StaticDir;
-use std::path::Path;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::BuiltSite;
 

@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Tag to release (e.g. v0.1.0)"
+        description: "Tag to release (e.g. v0.7.0)"
         required: true
 
 permissions:
@@ -16,6 +16,7 @@ permissions:
 env:
   CARGO_TERM_COLOR: always
   BIN_NAME: novel
+  RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
 
 jobs:
   create-release:
@@ -23,27 +24,30 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.meta.outputs.version }}
-      tag: ${{ steps.meta.outputs.tag }}
+      commit: ${{ steps.checkout.outputs.commit }}
     steps:
       - uses: actions/checkout@v4
+        id: checkout
+        with:
+          ref: refs/tags/${{ env.RELEASE_TAG }}
       - name: Resolve tag and version
         id: meta
         shell: bash
         run: |
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            tag="${{ github.event.inputs.tag }}"
-          else
-            tag="${GITHUB_REF#refs/tags/}"
+          version=$(cargo metadata --locked --no-deps --format-version 1 | jq -er '.packages[] | select(.name == "novel-cli") | .version')
+          if [[ "$RELEASE_TAG" != "v$version" ]]; then
+            echo "Tag $RELEASE_TAG must match the CLI version v$version" >&2
+            exit 1
           fi
-          echo "tag=${tag}" >> "$GITHUB_OUTPUT"
-          echo "version=${tag#v}" >> "$GITHUB_OUTPUT"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
       - name: Create GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if ! gh release view "${{ steps.meta.outputs.tag }}" >/dev/null 2>&1; then
-            gh release create "${{ steps.meta.outputs.tag }}" \
-              --title "${{ steps.meta.outputs.tag }}" \
+          if ! gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            gh release create "$RELEASE_TAG" \
+              --title "$RELEASE_TAG" \
+              --verify-tag \
               --generate-notes \
               --draft
           fi
@@ -60,11 +64,10 @@ jobs:
             os: ubuntu-latest
             archive: tar.gz
           - target: aarch64-unknown-linux-gnu
-            os: ubuntu-latest
+            os: ubuntu-24.04-arm
             archive: tar.gz
-            cross: true
           - target: x86_64-apple-darwin
-            os: macos-13
+            os: macos-15-intel
             archive: tar.gz
           - target: aarch64-apple-darwin
             os: macos-latest
@@ -75,6 +78,8 @@ jobs:
             ext: .exe
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.create-release.outputs.commit }}
 
       - uses: dtolnay/rust-toolchain@stable
         with:
@@ -84,17 +89,8 @@ jobs:
         with:
           key: ${{ matrix.target }}
 
-      - name: Install cross (for ${{ matrix.target }})
-        if: matrix.cross
-        run: cargo install cross --locked
-
-      - name: Build (cross)
-        if: matrix.cross
-        run: cross build -p novel-cli --release --target ${{ matrix.target }}
-
-      - name: Build (native)
-        if: ${{ !matrix.cross }}
-        run: cargo build -p novel-cli --release --target ${{ matrix.target }}
+      - name: Build CLI
+        run: cargo build --locked -p novel-cli --release --target ${{ matrix.target }}
 
       - name: Package archive
         id: package
@@ -103,6 +99,8 @@ jobs:
           version="${{ needs.create-release.outputs.version }}"
           target="${{ matrix.target }}"
           bin="${BIN_NAME}${{ matrix.ext }}"
+          actual_version=$("target/${target}/release/${bin}" --version | tr -d '\r')
+          [[ "$actual_version" == "novel $version" ]]
           stage="novel-v${version}-${target}"
           mkdir -p "dist/${stage}"
           cp "target/${target}/release/${bin}" "dist/${stage}/"
@@ -123,7 +121,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
-          gh release upload "${{ needs.create-release.outputs.tag }}" \
+          gh release upload "$RELEASE_TAG" \
             "${{ steps.package.outputs.asset }}" --clobber
 
   publish:
@@ -136,4 +134,4 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release edit "${{ needs.create-release.outputs.tag }}" --draft=false
+          gh release edit "$RELEASE_TAG" --draft=false

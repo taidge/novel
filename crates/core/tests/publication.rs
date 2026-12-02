@@ -1,9 +1,10 @@
-use novel_core::plugin::{BuiltSiteView, Plugin};
-use novel_core::{DirNovel, Novel};
-use serde_json::Value;
 use std::fs;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
+
+use novel_core::plugin::{BuiltSiteView, Plugin};
+use novel_core::{DirNovel, Novel};
+use serde_json::Value;
 
 struct Marker {
     value: String,

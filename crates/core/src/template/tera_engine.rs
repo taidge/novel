@@ -1,6 +1,7 @@
-use rust_embed::Embed;
 use std::error::Error as _;
 use std::path::Path;
+
+use rust_embed::Embed;
 use tera::Tera;
 
 use super::{RenderContext, TemplateRenderer};

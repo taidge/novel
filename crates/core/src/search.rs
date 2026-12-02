@@ -1,5 +1,6 @@
-use crate::util::strip_html_tags;
 use novel_shared::{PageData, SearchIndexEntry, SearchSection};
+
+use crate::util::strip_html_tags;
 
 /// Generate search index from all pages with section-level content splitting
 pub fn generate_search_index(pages: &[PageData]) -> Vec<SearchIndexEntry> {

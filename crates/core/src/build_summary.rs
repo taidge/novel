@@ -9,9 +9,10 @@
 //!
 //! (F3)
 
-use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::Path;
+
+use serde::{Deserialize, Serialize};
 
 pub(crate) const META_FILE: &str = ".novel-build.json";
 

@@ -181,9 +181,10 @@ fn js_filename(site: &BuiltSiteView) -> String {
 
 #[cfg(test)]
 mod tests {
+    use novel_shared::config::SiteConfig;
+
     use super::*;
     use crate::plugin::BuiltSiteView;
-    use novel_shared::config::SiteConfig;
 
     #[test]
     fn disabled_pwa_generates_no_files() {

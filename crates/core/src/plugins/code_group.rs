@@ -1,7 +1,8 @@
-use crate::plugin::{ContainerDirective, Plugin};
-use crate::util::html_escape;
 use std::sync::LazyLock;
 use std::sync::atomic::{AtomicUsize, Ordering};
+
+use crate::plugin::{ContainerDirective, Plugin};
+use crate::util::html_escape;
 
 static TITLE_RE: LazyLock<regex::Regex> =
     LazyLock::new(|| regex::Regex::new(r#"title="([^"]+)""#).expect("valid regex"));
@@ -94,7 +95,7 @@ impl ContainerDirective for CodeGroupDirective {
         let mut html = String::from(
             "<div class=\"code-group\">\n<div class=\"tabs-header\" role=\"tablist\">\n",
         );
-        for (i, (label, _, _)) in tabs.iter().enumerate() {
+        for (i, (label, ..)) in tabs.iter().enumerate() {
             let is_active = i == 0;
             let active_cls = if is_active { " active" } else { "" };
             let selected = if is_active { "true" } else { "false" };

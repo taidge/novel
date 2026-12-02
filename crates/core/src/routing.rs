@@ -1,5 +1,6 @@
-use novel_shared::RouteMeta;
 use std::path::Path;
+
+use novel_shared::RouteMeta;
 
 /// File extensions recognised as content pages.
 const CONTENT_EXTENSIONS: &[&str] = &[".md", ".typ"];

@@ -1,7 +1,9 @@
-use crate::types::{BannerConfig, NavItem, SidebarItem, SocialLink};
-use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::path::{Component, Path, PathBuf};
+
+use serde::{Deserialize, Serialize};
+
+use crate::types::{BannerConfig, NavItem, SidebarItem, SocialLink};
 
 /// Top-level site configuration, parsed from `novel.toml`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -559,8 +561,9 @@ pub struct LocaleThemeOverrides {
 
 #[cfg(test)]
 mod tests {
-    use super::SiteConfig;
     use std::path::Path;
+
+    use super::SiteConfig;
 
     #[test]
     fn checked_project_paths_reject_escapes_and_project_root() {

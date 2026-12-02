@@ -1,8 +1,9 @@
-use novel_shared::PageData;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::{Arc, Mutex};
+
+use novel_shared::PageData;
 
 type Dates = Arc<HashMap<PathBuf, String>>;
 

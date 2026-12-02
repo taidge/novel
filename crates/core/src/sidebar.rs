@@ -1,8 +1,10 @@
-use crate::error::{NovelError, NovelResult};
-use crate::source::DocsSource;
+use std::collections::HashMap;
+
 use novel_shared::{NavItem, PageData, SidebarItem};
 use serde::Deserialize;
-use std::collections::HashMap;
+
+use crate::error::{NovelError, NovelResult};
+use crate::source::DocsSource;
 
 /// Metadata entry in _meta.json files
 #[derive(Debug, Clone, Deserialize)]

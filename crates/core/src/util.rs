@@ -184,8 +184,9 @@ pub(crate) fn safe_join_relative(
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use std::path::Path;
+
+    use super::*;
 
     #[test]
     fn html_escape_handles_all_five() {

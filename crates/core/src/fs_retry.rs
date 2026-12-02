@@ -1,10 +1,11 @@
 //! Stage a generation beside its destination, and keep the last generation until commit.
 //! A persistent lock inode coordinates writers and clean across processes, including after a crash.
-use anyhow::{Context, Result, ensure};
 use std::fs::{self, File};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
+
+use anyhow::{Context, Result, ensure};
 
 const OWNER: &[u8] = b"Novel output transaction v1\n";
 
@@ -39,7 +40,8 @@ impl Publication {
         fs::create_dir_all(parent)?;
 
         if !state.try_exists()? {
-            // Expose a complete directory with an ownership marker, even with two first-time writers.
+            // Expose a complete directory with an ownership marker, even with two first-time
+            // writers.
             let initial = tempfile::Builder::new()
                 .prefix(".novel-publish-")
                 .tempdir_in(parent)?;

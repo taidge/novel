@@ -1,5 +1,7 @@
+use std::fs;
+use std::path::Path;
+
 use novel_core::{DirNovel, Novel};
-use std::{fs, path::Path};
 
 fn write(root: &Path, name: &str, content: &str) {
     let path = root.join(name);

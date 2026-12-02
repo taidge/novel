@@ -1,3 +1,7 @@
+use std::net::IpAddr;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+
 use anyhow::Result;
 use http_body_util::BodyExt;
 use notify::{Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher};
@@ -6,9 +10,6 @@ use novel_shared::SiteConfig;
 use salvo::http::header;
 use salvo::prelude::*;
 use salvo::sse::{SseEvent, SseKeepAlive};
-use std::net::IpAddr;
-use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant};
 use tokio::sync::{broadcast, mpsc, watch};
 use tokio_stream::StreamExt;
 use tokio_stream::wrappers::BroadcastStream;
@@ -381,8 +382,9 @@ fn server_url(host: &str, port: u16) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use novel_shared::config::{SassConfig, ThemeConfig};
+
+    use super::*;
 
     #[test]
     fn watch_paths_include_templates_theme_css_and_sass_inputs() {

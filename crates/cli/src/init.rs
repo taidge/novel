@@ -1,5 +1,6 @@
-use anyhow::Result;
 use std::path::{Component, Path};
+
+use anyhow::Result;
 use tracing::info;
 
 /// Create a new documentation project with scaffolding
@@ -198,10 +199,11 @@ fn validate_project_name(name: &str) -> Result<&str> {
 
 #[cfg(test)]
 mod tests {
-    use super::{create_project, validate_project_name};
     use std::fs;
     use std::path::PathBuf;
     use std::time::{SystemTime, UNIX_EPOCH};
+
+    use super::{create_project, validate_project_name};
 
     fn temp_dir() -> PathBuf {
         let unique = SystemTime::now()

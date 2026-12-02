@@ -6,7 +6,7 @@
 #   curl -fsSL https://raw.githubusercontent.com/taidge/novel/main/scripts/install.sh | bash
 #
 # Environment variables:
-#   NOVEL_VERSION   Pin a specific version (e.g. "v0.1.0"). Default: latest.
+#   NOVEL_VERSION   Pin a specific version (e.g. "v0.7.0"). Default: latest.
 #   NOVEL_DIR       Install directory. Default: $HOME/.local/bin.
 #   NOVEL_REPO      Override the GitHub repo. Default: taidge/novel.
 

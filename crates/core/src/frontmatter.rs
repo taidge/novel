@@ -143,9 +143,11 @@ fn is_safe_url(value: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::validate_frontmatter;
-    use novel_shared::{FrontMatter, HeadTag};
     use std::collections::HashMap;
+
+    use novel_shared::{FrontMatter, HeadTag};
+
+    use super::validate_frontmatter;
 
     fn tag(name: &str, attrs: &[(&str, &str)], content: Option<&str>) -> HeadTag {
         HeadTag {

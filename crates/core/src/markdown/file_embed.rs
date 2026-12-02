@@ -1,7 +1,8 @@
-use anyhow::{Context, Result};
-use regex::Regex;
 use std::path::Path;
 use std::sync::LazyLock;
+
+use anyhow::{Context, Result};
+use regex::Regex;
 
 static FILE_EMBED_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r#"file="([^"]+)""#).expect("valid regex"));
@@ -101,9 +102,10 @@ pub fn read_embedded_file(
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use std::fs;
     use std::time::{SystemTime, UNIX_EPOCH};
+
+    use super::*;
 
     #[test]
     fn test_parse_file_embed_simple() {

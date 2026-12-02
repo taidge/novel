@@ -1,5 +1,6 @@
-use anyhow::Result;
 use std::path::{Component, Path, PathBuf};
+
+use anyhow::Result;
 use tracing::info;
 
 pub fn run_new_page(project_root: &Path, page_path: &str, layout: &str) -> Result<()> {
