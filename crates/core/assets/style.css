@@ -293,6 +293,8 @@ a:hover {
 [data-theme="dark"] .theme-icon-light { display: none; }
 
 /* Sidebar toggle (hamburger) */
+.mobile-site-links { display: none; }
+
 .sidebar-toggle {
     display: none;
     background: none;
@@ -1234,21 +1236,35 @@ a.feature-card {
 }
 
 @media (max-width: 768px) {
-    .sidebar-toggle { display: block; }
+    .sidebar-toggle:not([hidden]) { display: block; }
+    .mobile-site-links { display: grid; margin-bottom: var(--space-4); }
+    .navbar-links.open {
+        display: grid;
+        position: absolute;
+        top: 100%;
+        inset-inline: 0;
+        max-height: calc(100dvh - var(--navbar-height));
+        overflow-y: auto;
+        padding: var(--space-4);
+        background: var(--bg-primary);
+        border-bottom: 1px solid var(--border-color);
+    }
 
     .sidebar {
         position: fixed;
-        top: 0;
+        top: var(--navbar-height);
         left: 0;
         bottom: 0;
         z-index: var(--z-sidebar);
         background: var(--bg-primary);
         transform: translateX(-100%);
+        visibility: hidden;
         transition: transform 0.25s ease;
         width: 280px;
         border-right: 1px solid var(--border-color);
     }
     .sidebar.open {
+        visibility: visible;
         transform: translateX(0);
     }
     .sidebar.open ~ .sidebar-overlay,

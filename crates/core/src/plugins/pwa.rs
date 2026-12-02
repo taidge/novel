@@ -43,8 +43,8 @@ fn generate_manifest(site: &BuiltSiteView) -> String {
         "name": name,
         "short_name": short_name,
         "description": site.config.description,
-        "start_url": site.config.base,
-        "scope": site.config.base,
+        "start_url": with_base(site, "/"),
+        "scope": with_base(site, "/"),
         "display": site.config.pwa.display,
         "theme_color": site.config.pwa.theme_color,
         "background_color": site.config.pwa.background_color,
@@ -53,13 +53,20 @@ fn generate_manifest(site: &BuiltSiteView) -> String {
 }
 
 fn generate_service_worker(site: &BuiltSiteView) -> String {
-    let cache_name = format!(
-        "novel-{}-{}",
-        sanitize_cache_key(&site.config.title),
-        crate::util::fnv1a(site.config.description.as_bytes())
-    );
+    use std::hash::{DefaultHasher, Hash, Hasher};
+    let mut revision = DefaultHasher::new();
+    site.config.title.hash(&mut revision);
+    site.config.description.hash(&mut revision);
+    CSS_CONTENT.hash(&mut revision);
+    JS_CONTENT.hash(&mut revision);
+    for page in site.pages {
+        page.route.route_path.hash(&mut revision);
+        page.title.hash(&mut revision);
+        page.description.hash(&mut revision);
+        page.content_html.hash(&mut revision);
+    }
     let mut urls = vec![
-        site.config.base.clone(),
+        with_base(site, "/"),
         with_base(site, "offline.html"),
         with_base(site, &format!("assets/{}", css_filename(site))),
         with_base(site, &format!("assets/{}", js_filename(site))),
@@ -79,44 +86,53 @@ fn generate_service_worker(site: &BuiltSiteView) -> String {
     urls.sort();
     urls.dedup();
     let urls_json = serde_json::to_string(&urls).unwrap_or_else(|_| "[]".to_string());
-    let cache_name_json =
-        serde_json::to_string(&cache_name).unwrap_or_else(|_| "\"novel\"".to_string());
+    urls.hash(&mut revision);
     let offline_url_json = serde_json::to_string(&with_base(site, "offline.html"))
         .unwrap_or_else(|_| "\"/offline.html\"".to_string());
 
     format!(
-        r#"const CACHE_NAME = {cache_name_json};
+        r#"const CACHE_PREFIX = 'novel:pwa:' + encodeURIComponent(self.registration.scope) + ':';
+const CACHE_NAME = CACHE_PREFIX + '{revision:016x}';
 const PRECACHE_URLS = {urls_json};
 
 self.addEventListener('install', event => {{
-  event.waitUntil(caches.open(CACHE_NAME).then(cache => cache.addAll(PRECACHE_URLS)).then(() => self.skipWaiting()));
+  const requests = PRECACHE_URLS.map(url => new Request(url, {{cache: 'reload'}}));
+  event.waitUntil(caches.open(CACHE_NAME).then(cache => cache.addAll(requests)).then(() => self.skipWaiting()));
 }});
 
 self.addEventListener('activate', event => {{
-  event.waitUntil(
-    caches.keys().then(keys => Promise.all(keys.filter(key => key !== CACHE_NAME).map(key => caches.delete(key)))).then(() => self.clients.claim())
-  );
+  event.waitUntil(caches.keys().then(keys => Promise.all(
+    keys.filter(key => key.startsWith(CACHE_PREFIX) && key !== CACHE_NAME).map(key => caches.delete(key))
+  )).then(() => self.clients.claim()));
 }});
 
 self.addEventListener('fetch', event => {{
   const request = event.request;
-  if (request.method !== 'GET') return;
-  if (request.mode === 'navigate') {{
-    event.respondWith(fetch(request).then(response => {{
-      const copy = response.clone();
-      caches.open(CACHE_NAME).then(cache => cache.put(request, copy));
-      return response;
-    }}).catch(() => caches.match(request).then(cached => cached || caches.match({offline_url_json}))));
-    return;
-  }}
-  event.respondWith(caches.match(request).then(cached => cached || fetch(request).then(response => {{
-    const copy = response.clone();
-    caches.open(CACHE_NAME).then(cache => cache.put(request, copy));
+  if (request.method !== 'GET' || !request.url.startsWith(self.registration.scope)) return;
+  event.respondWith((async () => {{
+    const cache = await caches.open(CACHE_NAME);
+    if (request.mode !== 'navigate') {{
+      const cached = await cache.match(request);
+      if (cached) return cached;
+    }}
+    let response;
+    try {{
+      response = await fetch(request);
+    }} catch (error) {{
+      if (request.mode === 'navigate') {{
+        const fallback = await cache.match(request) || await cache.match({offline_url_json});
+        if (fallback) return fallback;
+      }}
+      throw error;
+    }}
+    if (response.ok) {{
+      try {{ await cache.put(request, response.clone()); }} catch (_) {{ /* The online response remains usable when storage is full. */ }}
+    }}
     return response;
-  }})));
+  }})());
 }});
 "#,
-        cache_name_json = cache_name_json,
+        revision = revision.finish(),
         urls_json = urls_json,
         offline_url_json = offline_url_json
     )
@@ -163,18 +179,6 @@ fn js_filename(site: &BuiltSiteView) -> String {
     }
 }
 
-fn sanitize_cache_key(s: &str) -> String {
-    s.chars()
-        .map(|ch| {
-            if ch.is_ascii_alphanumeric() {
-                ch.to_ascii_lowercase()
-            } else {
-                '-'
-            }
-        })
-        .collect()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -195,6 +199,31 @@ mod tests {
         };
 
         assert!(PwaPlugin.on_build_complete(&site).is_empty());
+    }
+
+    #[test]
+    fn revises_the_scoped_cache_when_page_text_changes_at_the_same_url() {
+        let config = SiteConfig::default();
+        let mut page: novel_shared::PageData = serde_json::from_value(serde_json::json!({
+            "route": { "route_path": "/guide", "absolute_path": "guide.md", "relative_path": "guide.md", "page_name": "guide" },
+            "title": "Guide", "description": "", "content_html": "<p>old</p>", "toc": [], "frontmatter": {}
+        })).unwrap();
+        let sidebar = std::collections::HashMap::new();
+        let render = |page: &novel_shared::PageData| {
+            generate_service_worker(&BuiltSiteView {
+                config: &config,
+                pages: std::slice::from_ref(page),
+                nav: &[],
+                sidebar: &sidebar,
+                project_root: None,
+            })
+        };
+        let first = render(&page);
+        assert_eq!(first, render(&page));
+        page.content_html = "<p>updated</p>".into();
+        assert_ne!(first, render(&page));
+        assert!(first.contains("encodeURIComponent(self.registration.scope)"));
+        assert!(first.contains("key.startsWith(CACHE_PREFIX)"));
     }
 
     #[test]

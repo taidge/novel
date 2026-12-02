@@ -31,7 +31,7 @@
         <nav class="prev-next">
             {% if page.prev_page %}
             <a href="{{ page.prev_page.url }}" class="prev-next-link prev">
-                <span class="prev-next-label">Previous</span>
+                <span class="prev-next-label">{{ ui.previous }}</span>
                 <span class="prev-next-title">{{ page.prev_page.title }}</span>
             </a>
             {% else %}
@@ -39,7 +39,7 @@
             {% endif %}
             {% if page.next_page %}
             <a href="{{ page.next_page.url }}" class="prev-next-link next">
-                <span class="prev-next-label">Next</span>
+                <span class="prev-next-label">{{ ui.next }}</span>
                 <span class="prev-next-title">{{ page.next_page.title }}</span>
             </a>
             {% else %}

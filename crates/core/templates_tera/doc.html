@@ -17,14 +17,14 @@
         <div class="sidebar-inner">
             {% block sidebar_before %}{% endblock %}
             <div class="search-box" role="search">
-                <input type="text" id="search-input" placeholder="Search docs..." autocomplete="off" aria-label="Search documentation">
+                <input type="text" id="search-input" placeholder="{{ ui.search }}" autocomplete="off" aria-label="{{ ui.search }}">
                 <kbd class="search-kbd">/</kbd>
                 <div id="search-results" class="search-results" aria-live="polite"></div>
             </div>
             <nav class="sidebar-nav">
                 {% for item in sidebar %}
                     {% if item.type == "link" %}
-                        <a href="{{ item.url }}" class="sidebar-link{% if item.url == page.route.route_path %} active{% endif %}">{{ item.text }}</a>
+                        <a href="{{ item.url | route_url }}" class="sidebar-link{% if item.url == page.route.route_path %} active{% endif %}">{{ item.text }}</a>
                     {% elif item.type == "group" %}
                         <div class="sidebar-group{% if item.collapsed %} collapsed{% endif %}">
                             <button class="sidebar-group-title" onclick="this.parentElement.classList.toggle('collapsed')">
@@ -34,7 +34,7 @@
                             <div class="sidebar-group-items">
                                 {% for sub in item.items %}
                                     {% if sub.type == "link" %}
-                                    <a href="{{ sub.url }}" class="sidebar-link{% if sub.url == page.route.route_path %} active{% endif %}">{{ sub.text }}</a>
+                                    <a href="{{ sub.url | route_url }}" class="sidebar-link{% if sub.url == page.route.route_path %} active{% endif %}">{{ sub.text }}</a>
                                     {% endif %}
                                 {% endfor %}
                             </div>
@@ -52,13 +52,13 @@
         <div class="doc-progress" id="doc-progress"></div>
 
         {% if page.breadcrumbs|length > 1 %}
-        <nav class="breadcrumbs" aria-label="Breadcrumb">
+        <nav class="breadcrumbs" aria-label="{{ ui.breadcrumb }}">
             <ol>
                 {% for crumb in page.breadcrumbs %}
                 {% if loop.last %}
                 <li aria-current="page">{{ crumb.title }}</li>
                 {% else %}
-                <li><a href="{{ crumb.url }}">{{ crumb.title }}</a></li>
+                <li><a href="{{ crumb.url | route_url }}">{{ crumb.title }}</a></li>
                 {% endif %}
                 {% endfor %}
             </ol>
@@ -79,7 +79,7 @@
                 {% endif %}
                 <span class="doc-meta-right">
                     {% if page.reading_time %}
-                    <span class="reading-time">{{ page.reading_time }} min read</span>
+                    <span class="reading-time">{{ page.reading_time }} {{ ui.minutes }}</span>
                     {% endif %}
                     {% if page.git_updated_at %}
                     <span class="last-updated">{{ git_updated_text }}: {{ page.git_updated_at }}</span>
@@ -90,16 +90,16 @@
             {% if page.prev_page or page.next_page %}
             <nav class="prev-next">
                 {% if page.prev_page %}
-                <a href="{{ page.prev_page.url }}" class="prev-next-link prev">
-                    <span class="prev-next-label">Previous</span>
+                <a href="{{ page.prev_page.url | route_url }}" class="prev-next-link prev">
+                    <span class="prev-next-label">{{ ui.previous }}</span>
                     <span class="prev-next-title">{{ page.prev_page.title }}</span>
                 </a>
                 {% else %}
                 <span></span>
                 {% endif %}
                 {% if page.next_page %}
-                <a href="{{ page.next_page.url }}" class="prev-next-link next">
-                    <span class="prev-next-label">Next</span>
+                <a href="{{ page.next_page.url | route_url }}" class="prev-next-link next">
+                    <span class="prev-next-label">{{ ui.next }}</span>
                     <span class="prev-next-title">{{ page.next_page.title }}</span>
                 </a>
                 {% else %}
@@ -113,7 +113,7 @@
     {% if toc|length > 0 %}
     <aside class="toc">
         <div class="toc-inner">
-            <div class="toc-title">ON THIS PAGE</div>
+            <div class="toc-title">{{ ui.toc }}</div>
             <ul class="toc-list">
                 {% for item in toc %}
                 <li class="toc-item depth-{{ item.depth }}">

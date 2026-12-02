@@ -1,0 +1,7 @@
+{{#> _list_layout}}
+<ul class="term-cloud">
+    {{#each terms}}
+    <li><a href="{{ route_url @root.site.base this.url }}">{{ this.name }}</a> <span class="term-count">({{ this.count }})</span></li>
+    {{/each}}
+</ul>
+{{/_list_layout}}

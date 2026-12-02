@@ -147,7 +147,11 @@ fn auto_generate_sidebar_items(prefix: &str, pages: &[&PageData]) -> Vec<Sidebar
 }
 
 /// Auto-generate navigation from top-level directories
-pub fn generate_nav(pages: &[PageData]) -> Vec<NavItem> {
+pub fn generate_nav(
+    pages: &[PageData],
+    collections: &HashMap<String, crate::content::Collection>,
+    pagination: &novel_shared::config::PaginationConfig,
+) -> Vec<NavItem> {
     let mut dirs: Vec<String> = Vec::new();
 
     for page in pages {
@@ -163,10 +167,24 @@ pub fn generate_nav(pages: &[PageData]) -> Vec<NavItem> {
     dirs.sort();
 
     dirs.into_iter()
-        .map(|dir| NavItem {
-            text: title_case(&dir),
-            url: format!("/{}/", dir),
-            active_match: Some(format!("/{}/", dir)),
+        .map(|dir| {
+            let prefix = format!("/{dir}/");
+            let url = if pages.iter().any(|page| page.route.route_path == prefix) {
+                prefix.clone()
+            } else if collections.contains_key(&dir) {
+                crate::pagination::first_page_url(&prefix, pagination)
+            } else {
+                pages
+                    .iter()
+                    .find(|page| page.route.route_path.starts_with(&prefix))
+                    .map(|page| page.route.route_path.clone())
+                    .unwrap_or_else(|| prefix.clone())
+            };
+            NavItem {
+                text: title_case(&dir),
+                url,
+                active_match: Some(prefix),
+            }
         })
         .collect()
 }

@@ -1,0 +1,21 @@
+{{#> _list_layout}}
+{{#if (gt paginator.total_pages 1)}}
+<p class="list-meta">{{ ui.page }} {{ paginator.current }} / {{ paginator.total_pages }} · {{ paginator.total_items }} {{ ui.items }}</p>
+{{/if}}
+<ul class="post-list">
+    {{#each paginator.items}}
+    <li class="post-list-item">
+        <h2><a href="{{ route_url @root.site.base this.url }}">{{ this.title }}</a></h2>
+        {{#if this.published_at}}<time class="post-date">{{ this.published_at }}</time>{{/if}}
+        {{#if this.summary_html}}<div class="post-summary">{{{ this.summary_html }}}</div>{{/if}}
+    </li>
+    {{/each}}
+</ul>
+{{#if (gt paginator.total_pages 1)}}
+<nav class="pagination">
+    {{#if paginator.prev_url}}<a href="{{ route_url site.base paginator.prev_url }}" class="pagination-prev">← {{ ui.newer }}</a>{{else}}<span></span>{{/if}}
+    <span class="pagination-info">{{ paginator.current }} / {{ paginator.total_pages }}</span>
+    {{#if paginator.next_url}}<a href="{{ route_url site.base paginator.next_url }}" class="pagination-next">{{ ui.older }} →</a>{{else}}<span></span>{{/if}}
+</nav>
+{{/if}}
+{{/_list_layout}}

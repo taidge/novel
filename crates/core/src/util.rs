@@ -130,11 +130,33 @@ pub(crate) fn is_public_static_asset(file_path: &str) -> bool {
     }
 
     let ext = path.extension().and_then(|ext| ext.to_str()).unwrap_or("");
-    if file_name.starts_with('_') && matches!(ext, "json" | "toml" | "yaml" | "yml") {
-        return false;
-    }
+    !(file_name.starts_with('_') && matches!(ext, "json" | "toml" | "yaml" | "yml"))
+}
 
-    true
+/// A build stage starts empty. Only one producer may claim each output file.
+pub(crate) fn create_output(path: &Path, producer: &str) -> std::io::Result<std::fs::File> {
+    std::fs::File::create_new(path).map_err(|error| {
+        if error.kind() == std::io::ErrorKind::AlreadyExists {
+            std::io::Error::new(
+                error.kind(),
+                format!(
+                    "Conflicting output {} from {producer}: already generated",
+                    path.display()
+                ),
+            )
+        } else {
+            error
+        }
+    })
+}
+
+pub(crate) fn write_output(
+    path: &Path,
+    data: impl AsRef<[u8]>,
+    producer: &str,
+) -> std::io::Result<()> {
+    use std::io::Write;
+    create_output(path, producer)?.write_all(data.as_ref())
 }
 
 /// Join a caller-provided relative path to `base` without allowing it to

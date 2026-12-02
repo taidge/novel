@@ -57,7 +57,7 @@ netlify deploy --prod --dir dist
 
 ```toml title="netlify.toml"
 [build]
-  command = "cargo install --git https://github.com/taidge/novel --package novel-cli --locked && novel build"
+  command = "cargo install --git https://github.com/taidge/novel --locked novel-cli && novel build"
   publish = "dist"
 ```
 :::
@@ -93,7 +93,7 @@ jobs:
         uses: dtolnay/rust-toolchain@stable
 
       - name: Install Novel
-        run: cargo install --git https://github.com/taidge/novel --package novel-cli --locked
+        run: cargo install --git https://github.com/taidge/novel --locked novel-cli
 
       - name: Build
         run: novel build
@@ -124,7 +124,7 @@ base = "/repo/"
 1. 将你的项目推送到一个 Git 仓库。
 2. 在 [Vercel](https://vercel.com) 上导入项目。
 3. 配置构建设置:
-   - **Build command**: `cargo install --git https://github.com/taidge/novel --package novel-cli --locked && novel build`
+   - **Build command**: `cargo install --git https://github.com/taidge/novel --locked novel-cli && novel build`
    - **Output directory**: `dist`
 4. 部署。
 
@@ -141,7 +141,7 @@ cd dist && vercel --prod
 1. 登录 [Cloudflare 控制台](https://dash.cloudflare.com),进入 **Workers & Pages**。
 2. 点击 **Create application** > **Pages** > **Connect to Git**。
 3. 选择你的仓库并配置:
-   - **Build command**: `cargo install --git https://github.com/taidge/novel --package novel-cli --locked && novel build`
+   - **Build command**: `cargo install --git https://github.com/taidge/novel --locked novel-cli && novel build`
    - **Build output directory**: `dist`
 4. 部署。
 
@@ -169,7 +169,7 @@ python -m http.server -d dist 8080
 FROM rust:latest AS builder
 WORKDIR /app
 COPY . .
-RUN cargo install --git https://github.com/taidge/novel --package novel-cli --locked && novel build
+RUN cargo install --git https://github.com/taidge/novel --locked novel-cli && novel build
 
 FROM nginx:alpine
 COPY --from=builder /app/dist /usr/share/nginx/html

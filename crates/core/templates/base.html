@@ -76,7 +76,7 @@
     {% block head_extra %}{% endblock %}
 </head>
 <body>
-    <a href="#main-content" class="skip-to-content">Skip to content</a>
+    <a href="#main-content" class="skip-to-content">{{ ui.skip }}</a>
 
     {% if site.theme.banner %}
     <div class="banner" id="site-banner">
@@ -84,35 +84,35 @@
             {% if site.theme.banner.url %}<a href="{{ route_url(site.theme.banner.url) }}">{{ site.theme.banner.text }}</a>{% else %}{{ site.theme.banner.text }}{% endif %}
         </div>
         {% if site.theme.banner.dismissible %}
-        <button class="banner-close" onclick="dismissBanner()" aria-label="Dismiss">&times;</button>
+        <button class="banner-close" onclick="dismissBanner()" aria-label="{{ ui.dismiss }}">&times;</button>
         {% endif %}
     </div>
     {% endif %}
 
     <nav class="navbar">
         <div class="navbar-inner">
-            <button class="sidebar-toggle" onclick="toggleSidebar()" aria-label="Toggle sidebar" aria-expanded="false">
+            <button class="sidebar-toggle" onclick="toggleSidebar()" aria-label="{{ ui.menu }}" aria-expanded="false">
                 <svg width="20" height="20" viewBox="0 0 20 20" fill="currentColor"><path d="M3 5h14a1 1 0 010 2H3a1 1 0 010-2zm0 4h14a1 1 0 010 2H3a1 1 0 010-2zm0 4h14a1 1 0 010 2H3a1 1 0 010-2z"/></svg>
             </button>
             <a class="navbar-brand" href="{{ route_url('/') }}">
                 {% if site.logo %}<img src="{{ route_url(site.logo) }}" alt="{{ site.title }}" class="navbar-logo">{% endif %}
                 <span class="navbar-title">{{ site.title }}</span>
             </a>
-            <div class="navbar-links">
+            <div class="navbar-links" id="site-navigation">
                 {% for item in nav %}
                 <a href="{{ route_url(item.url) }}" class="nav-link">{{ item.text }}</a>
                 {% endfor %}
             </div>
             <div class="navbar-actions">
                 {% if page and page.version_links %}
-                <select class="version-select" aria-label="Documentation version" onchange="if(this.value){window.location.href=this.value}">
+                <select class="version-select" aria-label="{{ ui.version }}" onchange="if(this.value){window.location.href=this.value}">
                     {% for version in page.version_links %}
                     <option value="{{ route_url(version.url) }}"{% if version.current %} selected{% endif %}>{{ version.label }}</option>
                     {% endfor %}
                 </select>
                 {% endif %}
                 {% if site.theme.source_url %}
-                <a href="{{ route_url(site.theme.source_url) }}" class="social-link" target="_blank" rel="noopener" aria-label="Source code">
+                <a href="{{ route_url(site.theme.source_url) }}" class="social-link" target="_blank" rel="noopener" aria-label="{{ ui.source }}">
                     <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M12 0C5.37 0 0 5.37 0 12c0 5.31 3.435 9.795 8.205 11.385.6.105.825-.255.825-.57 0-.285-.015-1.23-.015-2.235-3.015.555-3.795-.735-4.035-1.41-.135-.345-.72-1.41-1.23-1.695-.42-.225-1.02-.78-.015-.795.945-.015 1.62.87 1.845 1.23 1.08 1.815 2.805 1.305 3.495.99.105-.78.42-1.305.765-1.605-2.67-.3-5.46-1.335-5.46-5.925 0-1.305.465-2.385 1.23-3.225-.12-.3-.54-1.53.12-3.18 0 0 1.005-.315 3.3 1.23.96-.27 1.98-.405 3-.405s2.04.135 3 .405c2.295-1.56 3.3-1.23 3.3-1.23.66 1.65.24 2.88.12 3.18.765.84 1.23 1.905 1.23 3.225 0 4.605-2.805 5.625-5.475 5.925.435.375.81 1.095.81 2.22 0 1.605-.015 2.895-.015 3.3 0 .315.225.69.825.57A12.02 12.02 0 0024 12c0-6.63-5.37-12-12-12z"/></svg>
                 </a>
                 {% endif %}
@@ -122,7 +122,7 @@
                 {% endfor %}
                 {% endif %}
                 {% if site.theme.dark_mode %}
-                <button class="theme-toggle" onclick="toggleTheme()" aria-label="Toggle theme" aria-pressed="false">
+                <button class="theme-toggle" onclick="toggleTheme()" aria-label="{{ ui.theme }}" aria-pressed="false">
                     <span class="theme-icon-light">☀️</span>
                     <span class="theme-icon-dark">🌙</span>
                 </button>
@@ -140,7 +140,7 @@
         {% block content_after %}{% endblock %}
     </div>
 
-    <button class="back-to-top" id="back-to-top" onclick="window.scrollTo({top:0,behavior:'smooth'})" aria-label="Back to top">
+    <button class="back-to-top" id="back-to-top" onclick="window.scrollTo({top:0,behavior:'smooth'})" aria-label="{{ ui.top }}">
         <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><path d="M8 3l6 6H2z"/></svg>
     </button>
 
@@ -154,17 +154,6 @@
     <script type="module">
     import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs';
     mermaid.initialize({startOnLoad:true, theme: document.documentElement.getAttribute('data-theme')==='dark'?'dark':'default'});
-    </script>
-    {% endif %}
-    {% if site.pwa.enabled %}
-    <script>
-    if ('serviceWorker' in navigator) {
-        window.addEventListener('load', function() {
-            navigator.serviceWorker.register({{ route_url('service-worker.js') | tojson }}, { scope: {{ route_url('/') | tojson }} }).catch(function(err) {
-                console.warn('Service worker registration failed:', err);
-            });
-        });
-    }
     </script>
     {% endif %}
 </body>

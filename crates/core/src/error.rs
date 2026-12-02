@@ -37,10 +37,7 @@ pub enum NovelError {
     Data { file: String, message: String },
 
     #[error("I/O: {source}")]
-    Io {
-        #[from]
-        source: std::io::Error,
-    },
+    Io { source: std::io::Error },
 
     #[allow(dead_code)]
     #[error("Plugin '{plugin}': {message}")]
@@ -49,6 +46,12 @@ pub enum NovelError {
     #[allow(dead_code)]
     #[error("Build: {0}")]
     Build(String),
+}
+
+impl From<std::io::Error> for NovelError {
+    fn from(source: std::io::Error) -> Self {
+        Self::Io { source }
+    }
 }
 
 pub type NovelResult<T> = Result<T, NovelError>;

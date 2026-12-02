@@ -332,7 +332,7 @@ impl MarkdownProcessor {
                     } else {
                         events.push(Event::Start(Tag::Link {
                             link_type,
-                            dest_url,
+                            dest_url: source_url(&route.relative_path, &dest_url).into(),
                             title,
                             id,
                         }));
@@ -344,7 +344,7 @@ impl MarkdownProcessor {
                 // Images: add lazy loading and zoom support
                 Event::Start(Tag::Image { dest_url, .. }) => {
                     in_image = true;
-                    image_dest = dest_url.to_string();
+                    image_dest = source_url(&route.relative_path, &dest_url);
                     image_alt.clear();
                 }
                 Event::End(TagEnd::Image) => {
@@ -390,9 +390,9 @@ impl MarkdownProcessor {
 
         // Build summary HTML: prefer frontmatter.summary, then <!-- more --> split, else None
         let summary_html = if let Some(s) = frontmatter.summary.clone() {
-            Some(render_simple_markdown(&s))
+            Some(render_simple_markdown(&s, &route.relative_path))
         } else {
-            summary_md.map(|md| render_simple_markdown(&md))
+            summary_md.map(|md| render_simple_markdown(&md, &route.relative_path))
         };
 
         let published_at = frontmatter.published_at.clone();
@@ -551,11 +551,62 @@ fn parse_highlighted_lines(info: &str) -> Vec<usize> {
     lines
 }
 
-/// Minimal markdown -> HTML for summaries (no plugins / highlight).
-fn render_simple_markdown(md: &str) -> String {
+/// Resolve Markdown destinations in the source tree before locale/version/base
+/// prefixes are applied. A clean URL may be served with a trailing slash, so
+/// leaving a sibling relative to the output HTML would depend on the host.
+fn source_url(source: &str, url: &str) -> String {
+    let end = url.find(['?', '#']).unwrap_or(url.len());
+    let path = &url[..end];
+    let first_segment = path.split('/').next().unwrap_or_default();
+    if path.is_empty() || path.starts_with("//") || first_segment.contains(':') {
+        return url.to_string();
+    }
+
+    let mut parts: Vec<&str> = Vec::new();
+    if !path.starts_with('/')
+        && let Some((parent, _)) = source.rsplit_once('/')
+    {
+        parts.extend(parent.split('/'));
+    }
+    for part in path.split('/') {
+        match part {
+            "." | "" => {}
+            ".." => {
+                parts.pop();
+            }
+            _ => parts.push(part),
+        }
+    }
+    let path_joined = parts.join("/");
+    let mut resolved = if path_joined.ends_with(".md") || path_joined.ends_with(".typ") {
+        crate::routing::file_path_to_route(Path::new(&path_joined))
+    } else {
+        format!("/{path_joined}")
+    };
+    if (path.ends_with('/')
+        || path.ends_with("/.")
+        || path.ends_with("/..")
+        || path == "."
+        || path == "..")
+        && !resolved.ends_with('/')
+    {
+        resolved.push('/');
+    }
+    resolved.push_str(&url[end..]);
+    resolved
+}
+
+/// Render summaries with the same source-relative URLs as the full article.
+fn render_simple_markdown(md: &str, source: &str) -> String {
     let parser = Parser::new_ext(md, Options::ENABLE_GFM | Options::ENABLE_TABLES);
     let mut out = String::new();
-    html::push_html(&mut out, parser);
+    let events = parser.map(|mut event| {
+        if let Event::Start(Tag::Link { dest_url, .. } | Tag::Image { dest_url, .. }) = &mut event {
+            *dest_url = source_url(source, dest_url).into();
+        }
+        event
+    });
+    html::push_html(&mut out, events);
     out
 }
 
@@ -593,8 +644,8 @@ pub fn collect_internal_links(html: &str) -> Vec<String> {
         .captures_iter(html)
         .filter_map(|caps| {
             let link = caps.get(1)?.as_str().to_string();
-            // Skip anchor-only links
-            if link.starts_with("/#") {
+            // A network-path reference addresses another host.
+            if link.starts_with("//") {
                 None
             } else {
                 Some(link)

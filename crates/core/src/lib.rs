@@ -19,9 +19,11 @@ pub(crate) mod content;
 pub(crate) mod dates;
 pub(crate) mod frontmatter;
 pub(crate) mod fs_retry;
+mod git_dates;
 pub(crate) mod pagination;
 pub(crate) mod post_process;
 pub(crate) mod routing;
+pub(crate) mod scope;
 pub(crate) mod search;
 pub(crate) mod sidebar;
 pub(crate) mod source;
@@ -30,21 +32,27 @@ pub(crate) mod typst_processor;
 pub(crate) mod util;
 
 use anyhow::Result;
-use novel_shared::config::{I18nConfig, LocaleConfig, SiteConfig, VersionConfig, VersioningConfig};
+use novel_shared::config::{LocaleConfig, SiteConfig, VersionConfig, VersioningConfig};
 use novel_shared::{NavItem, PageData, SidebarItem, VersionLink};
-use plugin::{BuiltSiteView, Plugin};
+use plugin::{BuiltSiteView, Plugin, PluginRegistry};
 use rust_embed::Embed;
 use std::collections::HashMap;
 use std::marker::PhantomData;
 use std::path::{Path, PathBuf};
 use tracing::info;
 
-use builder::{build_pages, get_git_updated_at, route_to_file_path};
-use fs_retry::clean_dir_contents;
-use post_process::{ListPage, TermsPage, post_process_general};
+use builder::{build_pages, route_to_file_path};
+use post_process::{ListPage, TermsPage};
+use scope::RenderScope;
 use search::generate_search_index;
 use source::{DirSource, DocsSource, EmbedSource};
 use template::TemplateEngine;
+
+/// Clean the configured output, coordinating with any concurrent publication.
+pub fn clean_output(config: &SiteConfig, project_root: &Path) -> Result<()> {
+    let output = config.output_dir_checked(project_root)?;
+    fs_retry::clean(&output)
+}
 
 /// Static asset contents
 pub const CSS_CONTENT: &str = include_str!("../assets/style.css");
@@ -98,7 +106,7 @@ pub trait Novel {
 pub struct DirNovel {
     config: SiteConfig,
     project_root: PathBuf,
-    plugins: Vec<Box<dyn Plugin>>,
+    plugins: PluginRegistry,
 }
 
 impl DirNovel {
@@ -121,7 +129,7 @@ impl DirNovel {
         Self {
             config,
             project_root,
-            plugins: Vec::new(),
+            plugins: PluginRegistry::default(),
         }
     }
 
@@ -132,7 +140,7 @@ impl DirNovel {
         Ok(Self {
             config,
             project_root,
-            plugins: Vec::new(),
+            plugins: PluginRegistry::default(),
         })
     }
 
@@ -198,8 +206,8 @@ impl DirNovel {
     }
 
     /// Register a plugin.
-    pub fn plugin(mut self, p: impl Plugin + 'static) -> Self {
-        self.plugins.push(Box::new(p));
+    pub fn plugin(self, p: impl Plugin + 'static) -> Self {
+        self.plugins.lock().items.push(Box::new(p));
         self
     }
 }
@@ -210,18 +218,12 @@ impl Novel for DirNovel {
     }
 
     fn build(&mut self) -> Result<BuiltSite> {
-        // Let plugins mutate config
-        for p in &self.plugins {
-            p.on_config(&mut self.config);
-        }
+        let mut config = self.config.clone();
+        let mut registry = self.plugins.lock();
+        registry.prepare_build(&mut config);
+        let active_plugins = &registry.items;
 
-        // Plugin: configure from [plugins.<name>] config
-        for p in self.plugins.iter_mut() {
-            let val = self.config.plugins.get(p.name());
-            p.configure(val);
-        }
-
-        let docs_root = self.config.docs_root_checked(&self.project_root)?;
+        let docs_root = config.docs_root_checked(&self.project_root)?;
         if !docs_root.exists() {
             anyhow::bail!(
                 "Docs root directory does not exist: {}",
@@ -229,312 +231,86 @@ impl Novel for DirNovel {
             );
         }
 
+        let git_dates = git_dates::GitDates::load(&docs_root, config.theme.show_git_updated_at);
         let mut all_pages = Vec::new();
         let mut merged_nav = Vec::new();
         let mut merged_sidebar = HashMap::new();
 
-        if let Some(versions) = self
-            .config
-            .versions
-            .as_ref()
-            .filter(|versions| !versions.items.is_empty())
-        {
-            let scoped_prefixes = all_scoped_prefixes(versions, self.config.i18n.as_ref());
-
-            for version in &versions.items {
-                if version.code.trim().is_empty() {
-                    tracing::warn!("Skipping version entry with an empty code");
-                    continue;
-                }
-
-                let version_dir = version_dir(version);
-                let version_docs = util::safe_join_relative(&docs_root, Path::new(&version_dir))?;
-                if !version_docs.exists() {
-                    tracing::warn!(
-                        "Version docs directory does not exist: {}",
-                        version_docs.display()
-                    );
-                    continue;
-                }
-
-                let prefix = version_route_prefix(versions, version);
-                if let Some(ref i18n) = self.config.i18n {
-                    for locale in &i18n.locales {
-                        let locale_docs =
-                            util::safe_join_relative(&version_docs, Path::new(&locale.dir))?;
-                        if !locale_docs.exists() {
-                            tracing::warn!(
-                                "Version locale docs directory does not exist: {}",
-                                locale_docs.display()
-                            );
-                            continue;
-                        }
-
-                        let source = DirSource::new(locale_docs.clone());
-                        let locale_config = config_for_locale(&self.config, locale);
-                        let mut br = build_pages(
-                            &source,
-                            &locale_config,
-                            Some(&self.project_root),
-                            Some(&locale_docs),
-                            &self.plugins,
-                        )?;
-
-                        let locale_prefix = normalize_route_prefix(&locale.code);
-                        let scoped_prefix = combine_route_prefixes(&prefix, &locale_prefix);
-                        apply_version_scope(
-                            &mut br.pages,
-                            version,
-                            &scoped_prefix,
-                            &scoped_prefixes,
-                        );
-                        for page in &mut br.pages {
-                            page.route.locale = Some(locale.code.clone());
-                        }
-
-                        if self.config.theme.show_git_updated_at {
-                            for page in &mut br.pages {
-                                let file_path = locale_docs.join(&page.route.relative_path);
-                                page.git_updated_at = get_git_updated_at(&file_path);
-                            }
-                        }
-
-                        let version_sidebar = prefix_sidebar_map(br.sidebar, &scoped_prefix);
-                        let version_nav = prefix_nav_items(br.nav, &scoped_prefix);
-
-                        all_pages.extend(br.pages);
-                        if (is_current_version(versions, &version.code)
-                            && locale.code == i18n.default_locale)
-                            || merged_nav.is_empty()
-                        {
-                            merged_nav = version_nav;
-                        }
-                        merged_sidebar.extend(version_sidebar);
-                    }
-                } else {
-                    let source = DirSource::new(version_docs.clone());
-                    let mut br = build_pages(
-                        &source,
-                        &self.config,
-                        Some(&self.project_root),
-                        Some(&version_docs),
-                        &self.plugins,
-                    )?;
-
-                    apply_version_scope(&mut br.pages, version, &prefix, &scoped_prefixes);
-
-                    if self.config.theme.show_git_updated_at {
-                        for page in &mut br.pages {
-                            let file_path = version_docs.join(&page.route.relative_path);
-                            page.git_updated_at = get_git_updated_at(&file_path);
-                        }
-                    }
-
-                    let version_sidebar = prefix_sidebar_map(br.sidebar, &prefix);
-                    let version_nav = prefix_nav_items(br.nav, &prefix);
-
-                    all_pages.extend(br.pages);
-                    if is_current_version(versions, &version.code) || merged_nav.is_empty() {
-                        merged_nav = version_nav;
-                    }
-                    merged_sidebar.extend(version_sidebar);
-                }
+        let scopes = scope::build_scopes(&config, &docs_root)?;
+        let known_prefixes: Vec<String> = scopes
+            .iter()
+            .map(|s| s.prefix.clone())
+            .filter(|p| !p.is_empty())
+            .collect();
+        let mut render_scopes = Vec::new();
+        let mut list_pages = Vec::new();
+        let mut terms_pages = Vec::new();
+        for scope in scopes {
+            if !scope.root.is_dir() {
+                tracing::warn!("Docs directory does not exist: {}", scope.root.display());
+                continue;
             }
-        } else if let Some(ref i18n) = self.config.i18n {
-            // Set of every locale code in the site — used by the link
-            // rewriter to know which prefixes are "already locale-scoped"
-            // and should be left alone (rather than double-prefixed).
-            let all_locales: Vec<String> = i18n.locales.iter().map(|l| l.code.clone()).collect();
-
-            // i18n multi-locale build
-            for locale in &i18n.locales {
-                let locale_docs = util::safe_join_relative(&docs_root, Path::new(&locale.dir))?;
-                if !locale_docs.exists() {
-                    tracing::warn!(
-                        "Locale docs directory does not exist: {}",
-                        locale_docs.display()
-                    );
-                    continue;
-                }
-
-                let source = DirSource::new(locale_docs.clone());
-                let mut locale_config = self.config.clone();
-
-                // Apply locale-specific overrides
-                if let Some(ref title) = locale.title {
-                    locale_config.title = title.clone();
-                }
-                if let Some(ref desc) = locale.description {
-                    locale_config.description = desc.clone();
-                }
-                if let Some(ref theme_overrides) = locale.theme {
-                    if let Some(ref nav) = theme_overrides.nav {
-                        locale_config.theme.nav = nav.clone();
-                    }
-                    if let Some(ref sidebar) = theme_overrides.sidebar {
-                        locale_config.theme.sidebar = sidebar.clone();
-                    }
-                    if let Some(ref footer) = theme_overrides.footer {
-                        locale_config.theme.footer = Some(footer.clone());
-                    }
-                    if let Some(ref text) = theme_overrides.edit_text {
-                        locale_config.theme.edit_text = Some(text.clone());
-                    }
-                    if let Some(ref text) = theme_overrides.git_updated_text {
-                        locale_config.theme.git_updated_text = Some(text.clone());
-                    }
-                }
-
-                let mut br = build_pages(
-                    &source,
-                    &locale_config,
-                    Some(&self.project_root),
-                    Some(&locale_docs),
-                    &self.plugins,
-                )?;
-
-                // Prefix all routes with /<locale.code>/
-                let prefix = format!("/{}", locale.code);
-                for page in &mut br.pages {
-                    if page.route.route_path == "/" {
-                        page.route.route_path = format!("{}/", prefix);
-                    } else {
-                        page.route.route_path = format!("{}{}", prefix, page.route.route_path);
-                    }
-                    page.route.locale = Some(locale.code.clone());
-
-                    // Update prev/next links
-                    if let Some(ref mut prev) = page.prev_page {
-                        if prev.url == "/" {
-                            prev.url = format!("{}/", prefix);
-                        } else {
-                            prev.url = format!("{}{}", prefix, prev.url);
-                        }
-                    }
-                    if let Some(ref mut next) = page.next_page {
-                        if next.url == "/" {
-                            next.url = format!("{}/", prefix);
-                        } else {
-                            next.url = format!("{}{}", prefix, next.url);
-                        }
-                    }
-
-                    // Update breadcrumb links
-                    for crumb in &mut page.breadcrumbs {
-                        if crumb.url == "/" {
-                            crumb.url = format!("{}/", prefix);
-                        } else {
-                            crumb.url = format!("{}{}", prefix, crumb.url);
-                        }
-                    }
-
-                    // Rewrite internal links inside content_html, summary_html
-                    // and hero/feature action links so authors don't have to
-                    // hard-code `/en/...` / `/zh/...` prefixes in their pages.
-                    // (T-UI-4.4 / F2)
-                    page.content_html = rewrite_locale_links_in_html(
-                        &page.content_html,
-                        &locale.code,
-                        &all_locales,
-                    );
-                    if let Some(ref mut summary) = page.summary_html {
-                        *summary =
-                            rewrite_locale_links_in_html(summary, &locale.code, &all_locales);
-                    }
-                    if let Some(ref mut hero) = page.frontmatter.hero
-                        && let Some(ref mut actions) = hero.actions
-                    {
-                        for action in actions {
-                            action.url =
-                                prefix_internal_path(&action.url, &locale.code, &all_locales);
-                        }
-                    }
-                    if let Some(ref mut features) = page.frontmatter.features {
-                        for feature in features {
-                            if let Some(ref mut url) = feature.url {
-                                *url = prefix_internal_path(url, &locale.code, &all_locales);
-                            }
-                        }
-                    }
-                }
-
-                // Git timestamps
-                if self.config.theme.show_git_updated_at {
-                    for page in &mut br.pages {
-                        let file_path = locale_docs.join(&page.route.relative_path);
-                        page.git_updated_at = get_git_updated_at(&file_path);
-                    }
-                }
-
-                // Prefix sidebar keys
-                let locale_sidebar = prefix_sidebar_map(br.sidebar, &prefix);
-                let locale_nav = prefix_nav_items(br.nav, &prefix);
-
-                all_pages.extend(br.pages);
-                if locale.code == i18n.default_locale {
-                    merged_nav = locale_nav;
-                }
-                merged_sidebar.extend(locale_sidebar);
-            }
-        } else {
-            // Standard single-locale build
-            let source = DirSource::new(docs_root.clone());
+            let source = DirSource::new(scope.root.clone());
             let mut br = build_pages(
                 &source,
-                &self.config,
+                &scope.config,
                 Some(&self.project_root),
-                Some(&docs_root),
-                &self.plugins,
+                Some(&scope.root),
+                active_plugins,
             )?;
-
-            // Git timestamps (DirNovel-specific)
-            if self.config.theme.show_git_updated_at {
-                for page in &mut br.pages {
-                    let file_path = docs_root.join(&page.route.relative_path);
-                    page.git_updated_at = get_git_updated_at(&file_path);
-                }
+            git_dates.apply(&scope.root, &mut br.pages);
+            apply_scope(&mut br, &scope, &known_prefixes);
+            if scope.default || render_scopes.is_empty() {
+                merged_nav = br.nav.clone();
             }
-
-            all_pages = br.pages;
-            merged_nav = br.nav;
-            merged_sidebar = br.sidebar;
+            render_scopes.push(RenderScope {
+                prefix: scope.prefix,
+                source_dir: scope.root.strip_prefix(&docs_root)?.to_path_buf(),
+                config: scope.config,
+                nav: br.nav,
+            });
+            all_pages.extend(br.pages);
+            list_pages.extend(br.list_pages);
+            terms_pages.extend(br.terms_pages);
+            merged_sidebar.extend(br.sidebar);
         }
-
+        render_scopes.sort_by_key(|scope| std::cmp::Reverse(scope.prefix.len()));
         let source = DirSource::new(docs_root.clone());
 
-        let engine = TemplateEngine::new(Some(&self.project_root), &self.plugins, &self.config)?;
+        let engine = TemplateEngine::new(Some(&self.project_root), active_plugins, &config)?;
 
-        // Take plugins out of self to move into BuiltSite
-        let plugins = std::mem::take(&mut self.plugins);
-
-        // General-SSG post-processing: discover collections, filter, build
-        // list/term pages.
-        let collections = content::discover_collections(&docs_root)?;
-        let (mut all_pages, list_pages, terms_pages) =
-            post_process_general(&self.config, all_pages, &collections);
+        let plugin_count = active_plugins.len();
+        let has_redirects = active_plugins
+            .iter()
+            .any(|plugin| plugin.name() == "redirects");
 
         // Populate the per-page list of alternate-language versions.
         // Pages are considered translations of each other when they share a
         // `relative_path` and each has a `route.locale` set. Only runs in
         // i18n mode. (T-UI-4)
         populate_translations(&mut all_pages);
-        populate_version_links(&mut all_pages, self.config.versions.as_ref());
+        populate_version_links(&mut all_pages, config.versions.as_ref());
 
         let sidebar_keys = BuiltSite::build_sidebar_index(&all_pages, &merged_sidebar);
 
-        Ok(BuiltSite {
-            config: self.config.clone(),
+        BuiltSite {
+            config,
             project_root: Some(self.project_root.clone()),
             pages: all_pages,
             nav: merged_nav,
             sidebar: merged_sidebar,
             sidebar_keys,
             engine,
+            static_assets: routing::static_asset_routes(&source, &render_scopes),
+            scopes: render_scopes,
             source: Box::new(source),
-            plugins,
+            plugins: self.plugins.clone(),
+            plugin_count,
+            has_redirects,
             list_pages,
             terms_pages,
-        })
+        }
+        .validate()
     }
 }
 
@@ -560,7 +336,7 @@ impl Novel for DirNovel {
 /// ```
 pub struct EmbedNovel<E: Embed> {
     config: SiteConfig,
-    plugins: Vec<Box<dyn Plugin>>,
+    plugins: PluginRegistry,
     _marker: PhantomData<E>,
 }
 
@@ -568,7 +344,7 @@ impl<E: Embed + Send + Sync + 'static> EmbedNovel<E> {
     pub fn new() -> Self {
         Self {
             config: SiteConfig::default(),
-            plugins: Vec::new(),
+            plugins: PluginRegistry::default(),
             _marker: PhantomData,
         }
     }
@@ -624,8 +400,8 @@ impl<E: Embed + Send + Sync + 'static> EmbedNovel<E> {
     }
 
     /// Register a plugin.
-    pub fn plugin(mut self, p: impl Plugin + 'static) -> Self {
-        self.plugins.push(Box::new(p));
+    pub fn plugin(self, p: impl Plugin + 'static) -> Self {
+        self.plugins.lock().items.push(Box::new(p));
         self
     }
 }
@@ -642,116 +418,45 @@ impl<E: Embed + Send + Sync + 'static> Novel for EmbedNovel<E> {
     }
 
     fn build(&mut self) -> Result<BuiltSite> {
-        // Let plugins mutate config
-        for p in &self.plugins {
-            p.on_config(&mut self.config);
-        }
-
-        // Plugin: configure from [plugins.<name>] config
-        for p in self.plugins.iter_mut() {
-            let val = self.config.plugins.get(p.name());
-            p.configure(val);
-        }
+        let mut config = self.config.clone();
+        let mut registry = self.plugins.lock();
+        registry.prepare_build(&mut config);
+        let active_plugins = &registry.items;
 
         let source = EmbedSource::<E>::new();
-        let br = build_pages(&source, &self.config, None, None, &self.plugins)?;
-        let engine = TemplateEngine::new(None, &self.plugins, &self.config)?;
+        let br = build_pages(&source, &config, None, None, active_plugins)?;
+        let engine = TemplateEngine::new(None, active_plugins, &config)?;
 
-        let plugins = std::mem::take(&mut self.plugins);
+        let plugin_count = active_plugins.len();
+        let has_redirects = active_plugins
+            .iter()
+            .any(|plugin| plugin.name() == "redirects");
 
-        // EmbedNovel currently does not support filesystem _collection.toml
-        // discovery; collections come up empty so this is a no-op pass that
-        // still applies draft/future/expiry filtering.
-        let collections = HashMap::new();
-        let (mut pages, list_pages, terms_pages) =
-            post_process_general(&self.config, br.pages, &collections);
-
-        // Populate translations — no-op unless pages carry a locale, which
-        // EmbedNovel currently never sets. Kept for API symmetry. (T-UI-4)
-        populate_translations(&mut pages);
+        let pages = br.pages;
+        let list_pages = br.list_pages;
+        let terms_pages = br.terms_pages;
 
         let sidebar_keys = BuiltSite::build_sidebar_index(&pages, &br.sidebar);
 
-        Ok(BuiltSite {
-            config: self.config.clone(),
+        BuiltSite {
+            config,
             project_root: None,
+            static_assets: routing::static_asset_routes(&source, &[]),
+            scopes: Vec::new(),
             pages,
             nav: br.nav,
             sidebar: br.sidebar,
             sidebar_keys,
             engine,
             source: Box::new(source),
-            plugins,
+            plugins: self.plugins.clone(),
+            plugin_count,
+            has_redirects,
             list_pages,
             terms_pages,
-        })
-    }
-}
-
-/// Decide whether `path` is an internal site path that should get a
-/// locale prefix, and return the rewritten form. Leaves alone:
-///
-/// - external links (`http://`, `https://`, `mailto:`, `tel:`, `//`)
-/// - fragment-only and query-only links (`#foo`, `?x`)
-/// - relative links (anything not starting with `/`)
-/// - paths that already start with `/<known_locale>/` (cross-locale link
-///   or already-prefixed)
-///
-/// Internal paths get `/<current_locale>` prepended. Path `"/"` becomes
-/// `"/<current_locale>/"`.
-fn prefix_internal_path(path: &str, current_locale: &str, all_locales: &[String]) -> String {
-    // External / non-path
-    if path.is_empty()
-        || path.starts_with("http://")
-        || path.starts_with("https://")
-        || path.starts_with("//")
-        || path.starts_with("mailto:")
-        || path.starts_with("tel:")
-        || path.starts_with('#')
-        || path.starts_with('?')
-    {
-        return path.to_string();
-    }
-    // Relative — leave alone (resolved by the browser against the page URL)
-    if !path.starts_with('/') {
-        return path.to_string();
-    }
-    // Already has a known locale prefix? leave alone.
-    for code in all_locales {
-        let p1 = format!("/{}/", code);
-        let p2 = format!("/{}", code);
-        if path == p2 || path.starts_with(&p1) {
-            return path.to_string();
         }
+        .validate()
     }
-    // Plain absolute internal path: prefix.
-    if path == "/" {
-        format!("/{}/", current_locale)
-    } else {
-        format!("/{}{}", current_locale, path)
-    }
-}
-
-/// Rewrite every `href="/..."` and `src="/..."` inside an HTML string,
-/// applying [`prefix_internal_path`] to each. Used to retrofit i18n
-/// locale prefixes onto pre-rendered Markdown content so authors don't
-/// need to hard-code `/en/...` / `/zh/...` in their pages.
-fn rewrite_locale_links_in_html(
-    html: &str,
-    current_locale: &str,
-    all_locales: &[String],
-) -> String {
-    use std::sync::LazyLock;
-    static HREF_OR_SRC_RE: LazyLock<regex::Regex> =
-        LazyLock::new(|| regex::Regex::new(r#"(href|src)="(/[^"]*)""#).expect("valid regex"));
-    HREF_OR_SRC_RE
-        .replace_all(html, |caps: &regex::Captures| {
-            let attr = caps.get(1).expect("group 1").as_str();
-            let path = caps.get(2).expect("group 2").as_str();
-            let new_path = prefix_internal_path(path, current_locale, all_locales);
-            format!(r#"{}="{}""#, attr, new_path)
-        })
-        .into_owned()
 }
 
 fn rewrite_base_links_in_html(html: &str, base: &str) -> String {
@@ -826,35 +531,6 @@ fn normalize_route_prefix(prefix: &str) -> String {
     }
 }
 
-fn all_version_prefixes(versions: &VersioningConfig) -> Vec<String> {
-    versions
-        .items
-        .iter()
-        .map(|version| version_route_prefix(versions, version))
-        .filter(|prefix| !prefix.is_empty())
-        .collect()
-}
-
-fn all_scoped_prefixes(versions: &VersioningConfig, i18n: Option<&I18nConfig>) -> Vec<String> {
-    let version_prefixes = all_version_prefixes(versions);
-    let Some(i18n) = i18n else {
-        return version_prefixes;
-    };
-
-    versions
-        .items
-        .iter()
-        .flat_map(|version| {
-            let version_prefix = version_route_prefix(versions, version);
-            i18n.locales.iter().map(move |locale| {
-                let locale_prefix = normalize_route_prefix(&locale.code);
-                combine_route_prefixes(&version_prefix, &locale_prefix)
-            })
-        })
-        .filter(|prefix| !prefix.is_empty())
-        .collect()
-}
-
 fn combine_route_prefixes(left: &str, right: &str) -> String {
     match (left.is_empty(), right.is_empty()) {
         (true, true) => String::new(),
@@ -866,6 +542,7 @@ fn combine_route_prefixes(left: &str, right: &str) -> String {
 
 fn config_for_locale(config: &SiteConfig, locale: &LocaleConfig) -> SiteConfig {
     let mut locale_config = config.clone();
+    locale_config.lang = locale.code.clone();
 
     if let Some(ref title) = locale.title {
         locale_config.title = title.clone();
@@ -957,14 +634,22 @@ fn prefix_sidebar_items(items: Vec<SidebarItem>, prefix: &str) -> Vec<SidebarIte
         .collect()
 }
 
-fn apply_version_scope(
-    pages: &mut [PageData],
-    version: &VersionConfig,
-    prefix: &str,
+fn apply_scope(
+    result: &mut builder::BuildResult,
+    scope: &scope::BuildScope<'_>,
     known_prefixes: &[String],
 ) {
-    for page in pages {
-        page.route.version = Some(version.code.clone());
+    let prefix = &scope.prefix;
+    result.nav = prefix_nav_items(std::mem::take(&mut result.nav), prefix);
+    result.sidebar = prefix_sidebar_map(std::mem::take(&mut result.sidebar), prefix);
+    for page in &mut result.pages {
+        page.route.version = scope.version.map(|v| v.code.clone());
+        page.route.locale = scope.locale.map(|l| l.code.clone());
+        if let Some(collection) = &mut page.collection {
+            *collection = prefix_route(prefix, &format!("/{collection}"))
+                .trim_start_matches('/')
+                .to_string();
+        }
         page.route.route_path = prefix_route(prefix, &page.route.route_path);
 
         if let Some(ref mut prev) = page.prev_page {
@@ -997,6 +682,30 @@ fn apply_version_scope(
                     }
                 }
             }
+        }
+    }
+    for list in &mut result.list_pages {
+        let paginator = &mut list.paginator;
+        list.route_path = prefix_route(prefix, &list.route_path);
+        paginator.route_path.clone_from(&list.route_path);
+        paginator.base_route = prefix_route(prefix, &paginator.base_route);
+        for url in [&mut paginator.prev_url, &mut paginator.next_url]
+            .into_iter()
+            .flatten()
+        {
+            *url = prefix_route(prefix, url);
+        }
+        for item in &mut paginator.items {
+            item.url = prefix_route(prefix, &item.url);
+            if let Some(summary) = &mut item.summary_html {
+                *summary = rewrite_version_links_in_html(summary, prefix, known_prefixes);
+            }
+        }
+    }
+    for terms in &mut result.terms_pages {
+        terms.route_path = prefix_route(prefix, &terms.route_path);
+        for term in &mut terms.terms {
+            term.url = prefix_route(prefix, &term.url);
         }
     }
 }
@@ -1178,6 +887,7 @@ pub struct BuiltSite {
     project_root: Option<PathBuf>,
     pages: Vec<PageData>,
     nav: Vec<NavItem>,
+    scopes: Vec<RenderScope>,
     sidebar: HashMap<String, Vec<SidebarItem>>,
     /// Precomputed sidebar group key per page `route_path`. Built once by
     /// [`BuiltSite::build_sidebar_index`] after `pages` and `sidebar` are
@@ -1186,7 +896,10 @@ pub struct BuiltSite {
     sidebar_keys: HashMap<String, String>,
     engine: TemplateEngine,
     source: Box<dyn DocsSource>,
-    plugins: Vec<Box<dyn Plugin>>,
+    static_assets: Vec<(String, String)>,
+    plugins: PluginRegistry,
+    plugin_count: usize,
+    has_redirects: bool,
     list_pages: Vec<ListPage>,
     terms_pages: Vec<TermsPage>,
 }
@@ -1240,17 +953,17 @@ impl BuiltSite {
     /// 3. `layout: "blog"` → centered blog template with date header
     /// 4. Everything else → doc template (sidebar + TOC)
     pub fn render_page(&self, page: &PageData) -> Result<String> {
+        let (config, nav) = self.render_context_for_route(&page.route.route_path);
         let layout = page.frontmatter.layout.as_deref();
 
         // Each branch returns a NovelResult<String>; `?` converts to anyhow
         // via the blanket From<E: std::error::Error> impl.
         let html = if layout == Some("home") {
-            self.engine.render_home(page, &self.config, &self.nav)?
+            self.engine.render_home(page, config, nav)?
         } else if layout == Some("page") {
-            self.engine
-                .render_page_layout(page, &self.config, &self.nav)?
+            self.engine.render_page_layout(page, config, nav)?
         } else if layout == Some("blog") {
-            self.engine.render_blog(page, &self.config, &self.nav)?
+            self.engine.render_blog(page, config, nav)?
         } else {
             let sidebar_items = self
                 .sidebar_keys
@@ -1258,10 +971,20 @@ impl BuiltSite {
                 .and_then(|k| self.sidebar.get(k))
                 .map(|v| v.as_slice())
                 .unwrap_or(&[]);
-            self.engine
-                .render_doc(page, &self.config, &self.nav, sidebar_items)?
+            self.engine.render_doc(page, config, nav, sidebar_items)?
         };
         Ok(rewrite_base_links_in_html(&html, &self.config.base))
+    }
+
+    fn render_context_for_route(&self, route: &str) -> (&SiteConfig, &[NavItem]) {
+        for scope in &self.scopes {
+            if let Some(tail) = route.strip_prefix(&scope.prefix)
+                && (tail.is_empty() || tail.starts_with('/'))
+            {
+                return (&scope.config, &scope.nav);
+            }
+        }
+        (&self.config, &self.nav)
     }
 
     /// Pre-resolve the longest-prefix-match sidebar key for every page
@@ -1352,36 +1075,25 @@ impl BuiltSite {
 
     // -- write to disk ------------------------------------------------------
 
-    /// Write the complete static site to `dir`.
-    ///
-    /// Creates `dir` if it does not exist, **removes** existing contents first.
+    /// Publish a complete generation. Rendering failures leave the previous output in place.
     pub fn write_to(&self, dir: impl AsRef<Path>) -> Result<()> {
-        let output_dir = dir.as_ref();
-
-        // Read the previous build's summary BEFORE clearing the output dir,
-        // so we can show what changed at the end. Missing/corrupt is fine
-        // — we just won't have a baseline. (F3)
-        let prev_summary = if output_dir.exists() {
-            build_summary::BuildSummary::read_previous(output_dir)
-        } else {
-            None
-        };
-
-        // Ensure the output directory exists and is empty.
-        //
-        // We deliberately do NOT try to remove `output_dir` itself. On Windows
-        // it's common for a file watcher (VS Code, file explorers, indexers)
-        // to hold an exclusive handle on the top-level output directory via
-        // `ReadDirectoryChangesW`, which makes `remove_dir_all` fail with
-        // `os error 32` for as long as that watcher lives. Clearing the
-        // *contents* is functionally equivalent and does not require
-        // ownership of the directory handle.
-        if output_dir.exists() {
-            clean_dir_contents(output_dir)?;
-        } else {
-            std::fs::create_dir_all(output_dir)?;
+        let output = dir.as_ref();
+        if let Some(root) = &self.project_root {
+            self.config.check_output_location(root, output)?;
         }
+        fs_retry::publish(output, |stage| {
+            let previous = build_summary::BuildSummary::read_previous(output);
+            self.write_generation(stage, previous.as_ref())
+        })?;
+        info!("Build complete! Output: {}", output.display());
+        Ok(())
+    }
 
+    fn write_generation(
+        &self,
+        output_dir: &Path,
+        previous: Option<&build_summary::BuildSummary>,
+    ) -> Result<()> {
         // Assets (with optional fingerprinting)
         let assets_dir = output_dir.join("assets");
         std::fs::create_dir_all(&assets_dir)?;
@@ -1396,84 +1108,133 @@ impl BuiltSite {
             ("style.css".to_string(), "main.js".to_string())
         };
 
-        std::fs::write(assets_dir.join(&css_filename), CSS_CONTENT)?;
-        std::fs::write(assets_dir.join(&js_filename), JS_CONTENT)?;
+        util::write_output(
+            &assets_dir.join(&css_filename),
+            CSS_CONTENT,
+            "built-in stylesheet",
+        )?;
+        util::write_output(
+            &assets_dir.join(&js_filename),
+            JS_CONTENT,
+            "built-in JavaScript",
+        )?;
 
+        // Explicit redirects replace the matching page. All other competing
+        // producers (including two different redirect targets) are errors.
+        let mut redirects = std::collections::HashSet::new();
+        if self.has_redirects {
+            for route in self.config.redirects.keys().chain(
+                self.pages
+                    .iter()
+                    .filter(|p| p.frontmatter.redirect.is_some())
+                    .map(|p| &p.route.route_path),
+            ) {
+                redirects.insert(route_to_file_path(output_dir, route)?);
+            }
+        }
         // Pages
         for page in &self.pages {
-            let html = self.render_page(page)?;
             let out_path = route_to_file_path(output_dir, &page.route.route_path)?;
+            if redirects.contains(&out_path) {
+                continue;
+            }
+            let html = self.render_page(page)?;
             if let Some(parent) = out_path.parent() {
                 std::fs::create_dir_all(parent)?;
             }
-            std::fs::write(&out_path, html)?;
+            util::write_output(&out_path, html, &page.route.route_path)?;
             info!("Generated: {}", out_path.display());
         }
 
         // List pages (collections + taxonomy terms, paginated)
         for lp in &self.list_pages {
+            let (config, nav) = self.render_context_for_route(&lp.route_path);
+            let out_path = route_to_file_path(output_dir, &lp.route_path)?;
+            if redirects.contains(&out_path) {
+                continue;
+            }
             let html = self.engine.render_list_with_template(
                 &lp.template_name,
                 lp.title.clone(),
                 &lp.paginator,
-                &self.config,
-                &self.nav,
+                config,
+                nav,
             )?;
             let html = rewrite_base_links_in_html(&html, &self.config.base);
-            let out_path = route_to_file_path(output_dir, &lp.route_path)?;
             if let Some(parent) = out_path.parent() {
                 std::fs::create_dir_all(parent)?;
             }
-            std::fs::write(&out_path, html)?;
+            util::write_output(&out_path, html, &lp.route_path)?;
             info!("Generated list: {}", out_path.display());
         }
 
         // Taxonomy overview pages
         for tp in &self.terms_pages {
-            let html =
-                self.engine
-                    .render_terms(tp.title.clone(), &tp.terms, &self.config, &self.nav)?;
-            let html = rewrite_base_links_in_html(&html, &self.config.base);
+            let (config, nav) = self.render_context_for_route(&tp.route_path);
             let out_path = route_to_file_path(output_dir, &tp.route_path)?;
+            if redirects.contains(&out_path) {
+                continue;
+            }
+            let html = self
+                .engine
+                .render_terms(tp.title.clone(), &tp.terms, config, nav)?;
+            let html = rewrite_base_links_in_html(&html, &self.config.base);
             if let Some(parent) = out_path.parent() {
                 std::fs::create_dir_all(parent)?;
             }
-            std::fs::write(&out_path, html)?;
+            util::write_output(&out_path, html, &tp.route_path)?;
             info!("Generated terms: {}", out_path.display());
         }
 
         // 404
         let html_404 = self.render_404()?;
-        std::fs::write(output_dir.join("404.html"), html_404)?;
+        util::write_output(&output_dir.join("404.html"), html_404, "404 page")?;
 
         // Run plugin on_build_complete hooks
         let view = self.as_view();
-        for plugin in &self.plugins {
+        let mut registry = self.plugins.lock();
+        for plugin in registry.for_output(&self.config, self.plugin_count) {
             let files = plugin.on_build_complete(&view);
             for (rel_path, contents) in files {
                 let dest = util::safe_join_relative(output_dir, Path::new(&rel_path))?;
                 if let Some(parent) = dest.parent() {
                     std::fs::create_dir_all(parent)?;
                 }
-                std::fs::write(&dest, contents)?;
+                util::write_output(&dest, contents, plugin.name())?;
                 info!("Plugin '{}' generated: {}", plugin.name(), rel_path);
             }
         }
 
+        drop(registry);
+
         // i18n root redirect
         if let Some(ref i18n) = self.config.i18n {
-            let default_locale = &i18n.default_locale;
-            let locale_codes: Vec<String> = i18n
+            let current_prefix = self
+                .config
+                .versions
+                .as_ref()
+                .and_then(|versions| {
+                    versions
+                        .items
+                        .iter()
+                        .find(|v| is_current_version(versions, &v.code))
+                        .map(|v| version_route_prefix(versions, v))
+                })
+                .unwrap_or_default();
+            let locale_url = |code: &str| {
+                util::join_base_path(&self.config.base, &format!("{current_prefix}/{code}/"))
+            };
+            let mut locales: Vec<_> = i18n
                 .locales
                 .iter()
-                .map(|locale| locale.code.to_lowercase())
+                .map(|locale| (locale.code.to_lowercase(), locale_url(&locale.code)))
                 .collect();
-            let locales_json = serde_json::to_string(&locale_codes)?;
-            let default_locale_json = serde_json::to_string(default_locale)?;
-            let base_path = util::join_base_path(&self.config.base, "/");
-            let base_path_json = serde_json::to_string(&base_path)?;
-            let default_locale_url =
-                util::join_base_path(&self.config.base, &format!("/{default_locale}/"));
+            // Prefer a regional match over its more general language.
+            locales.sort_by_key(|(code, _)| std::cmp::Reverse(code.len()));
+            let locales_json = serde_json::to_string(&locales)?.replace('<', "\\u003c");
+            let default_locale_url = locale_url(&i18n.default_locale);
+            let default_locale_json =
+                serde_json::to_string(&default_locale_url)?.replace('<', "\\u003c");
             let default_locale_html = util::html_escape(&default_locale_url);
             let redirect_html = format!(
                 r#"<!DOCTYPE html>
@@ -1481,12 +1242,10 @@ impl BuiltSite {
 <head>
 <meta charset="UTF-8">
 <script>
-var lang = navigator.language || navigator.userLanguage || '';
+var lang = (navigator.language || navigator.userLanguage || '').toLowerCase();
 var locales = {locales_json};
-var defaultLocale = {default_locale_json};
-var basePath = {base_path_json};
-var match = locales.find(function(l) {{ return lang.toLowerCase().startsWith(l); }});
-window.location.replace(basePath.replace(/\/?$/, '/') + (match || defaultLocale) + '/');
+var match = locales.find(function(locale) {{ return lang === locale[0] || lang.startsWith(locale[0] + '-'); }});
+window.location.replace(match ? match[1] : {default_locale_json});
 </script>
 <meta http-equiv="refresh" content="0; url={default_locale_html}">
 </head>
@@ -1494,10 +1253,13 @@ window.location.replace(basePath.replace(/\/?$/, '/') + (match || defaultLocale)
 </html>"#,
                 locales_json = locales_json,
                 default_locale_json = default_locale_json,
-                base_path_json = base_path_json,
                 default_locale_html = default_locale_html,
             );
-            std::fs::write(output_dir.join("index.html"), redirect_html)?;
+            util::write_output(
+                &output_dir.join("index.html"),
+                redirect_html,
+                "locale redirect",
+            )?;
         }
 
         // Sass + image asset pipelines (no-op when feature/config disabled)
@@ -1513,8 +1275,14 @@ window.location.replace(basePath.replace(/\/?$/, '/') + (match || defaultLocale)
         // Build summary: walk dist/, count + size everything, print, persist.
         // Failures here are non-fatal — the build itself already succeeded.
         // (F3)
+        if output_dir.join(build_summary::META_FILE).exists() {
+            anyhow::bail!(
+                "Conflicting output {} is reserved for the build summary",
+                build_summary::META_FILE
+            );
+        }
         let summary = build_summary::BuildSummary::collect(output_dir);
-        let block = summary.render(prev_summary.as_ref());
+        let block = summary.render(previous);
         for line in block.lines() {
             info!("{}", line);
         }
@@ -1522,7 +1290,6 @@ window.location.replace(basePath.replace(/\/?$/, '/') + (match || defaultLocale)
             tracing::debug!("Could not write .novel-build.json: {e}");
         }
 
-        info!("Build complete! Output: {}", output_dir.display());
         Ok(())
     }
 
@@ -1537,17 +1304,13 @@ window.location.replace(basePath.replace(/\/?$/, '/') + (match || defaultLocale)
 
     /// Copy non-content, non-meta static assets from the docs source.
     fn copy_static_assets(&self, output_dir: &Path) -> Result<()> {
-        for file_path in self.source.list_files() {
-            if !util::is_public_static_asset(&file_path) {
-                continue;
-            }
-
-            let data = self.source.read_bytes(&file_path)?;
-            let dest = util::safe_join_relative(output_dir, Path::new(&file_path))?;
+        for (file_path, route) in &self.static_assets {
+            let data = self.source.read_bytes(file_path)?;
+            let dest = util::safe_join_relative(output_dir, Path::new(route))?;
             if let Some(parent) = dest.parent() {
                 std::fs::create_dir_all(parent)?;
             }
-            std::fs::write(dest, data)?;
+            util::write_output(&dest, data, file_path)?;
         }
         Ok(())
     }
@@ -1555,78 +1318,8 @@ window.location.replace(basePath.replace(/\/?$/, '/') + (match || defaultLocale)
 
 #[cfg(test)]
 mod tests {
-    use super::{
-        prefix_internal_path, prefix_version_path, rewrite_base_links_in_html,
-        rewrite_locale_links_in_html, version_route_prefix,
-    };
+    use super::{prefix_version_path, rewrite_base_links_in_html, version_route_prefix};
     use crate::util::is_public_static_asset;
-
-    fn locales() -> Vec<String> {
-        vec!["en".to_string(), "zh".to_string()]
-    }
-
-    #[test]
-    fn prefix_internal_leaves_external_alone() {
-        let l = locales();
-        assert_eq!(
-            prefix_internal_path("https://x.com", "en", &l),
-            "https://x.com"
-        );
-        assert_eq!(
-            prefix_internal_path("//cdn.x.com/a", "en", &l),
-            "//cdn.x.com/a"
-        );
-        assert_eq!(
-            prefix_internal_path("mailto:a@b.c", "en", &l),
-            "mailto:a@b.c"
-        );
-        assert_eq!(prefix_internal_path("#anchor", "en", &l), "#anchor");
-        assert_eq!(prefix_internal_path("./rel", "en", &l), "./rel");
-    }
-
-    #[test]
-    fn prefix_internal_prefixes_bare_paths() {
-        let l = locales();
-        assert_eq!(prefix_internal_path("/", "en", &l), "/en/");
-        assert_eq!(
-            prefix_internal_path("/guide/foo", "en", &l),
-            "/en/guide/foo"
-        );
-        assert_eq!(
-            prefix_internal_path("/guide/foo", "zh", &l),
-            "/zh/guide/foo"
-        );
-    }
-
-    #[test]
-    fn prefix_internal_leaves_known_locale_paths_alone() {
-        let l = locales();
-        // Building the en site, encountering a /zh/ link → keep as cross-lang
-        assert_eq!(prefix_internal_path("/zh/guide/x", "en", &l), "/zh/guide/x");
-        // Building the en site, encountering a /en/ link → no double-prefix
-        assert_eq!(prefix_internal_path("/en/guide/x", "en", &l), "/en/guide/x");
-        // Bare /en (no trailing slash) is also a known locale prefix
-        assert_eq!(prefix_internal_path("/en", "en", &l), "/en");
-    }
-
-    #[test]
-    fn rewrite_html_handles_href_and_src() {
-        let l = locales();
-        let input = r#"<a href="/guide/x">a</a> <img src="/img.png">"#;
-        let out = rewrite_locale_links_in_html(input, "en", &l);
-        assert_eq!(
-            out,
-            r#"<a href="/en/guide/x">a</a> <img src="/en/img.png">"#
-        );
-    }
-
-    #[test]
-    fn rewrite_html_skips_external_and_anchor() {
-        let l = locales();
-        let input = r##"<a href="https://x.com">x</a> <a href="#top">top</a>"##;
-        let out = rewrite_locale_links_in_html(input, "en", &l);
-        assert_eq!(out, input);
-    }
 
     #[test]
     fn rewrite_base_links_prefixes_without_doubling() {

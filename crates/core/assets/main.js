@@ -45,15 +45,61 @@ function dismissBanner() {
 
 // ========== Mobile Sidebar Toggle ==========
 function toggleSidebar() {
-    const sidebar = document.getElementById('sidebar');
-    if (sidebar) {
-        const isOpen = sidebar.classList.toggle('open');
-        document.body.classList.toggle('sidebar-open');
-        // Update aria-expanded on sidebar toggle button
-        const btn = document.querySelector('.sidebar-toggle');
-        if (btn) btn.setAttribute('aria-expanded', isOpen ? 'true' : 'false');
+    var button = document.querySelector('.sidebar-toggle');
+    if (!button) return;
+    var sidebar = document.getElementById('sidebar');
+    var menu = sidebar || document.getElementById('site-navigation');
+    if (!menu) return;
+    var open = button.getAttribute('aria-expanded') !== 'true';
+    button.setAttribute('aria-controls', menu.id);
+    button.setAttribute('aria-expanded', String(open));
+    menu.classList.toggle('open', open);
+    document.body.classList.toggle('sidebar-open', open);
+    if (open) {
+        var first = menu.querySelector('input, a[href], button');
+        if (first) first.focus();
+    } else {
+        button.focus();
     }
 }
+
+(function() {
+    var button = document.querySelector('.sidebar-toggle');
+    if (!button) return;
+    var sidebar = document.getElementById('sidebar');
+    var nav = document.getElementById('site-navigation');
+    if (!sidebar && (!nav || !nav.querySelector('a'))) { button.hidden = true; return; }
+    var inner = sidebar && sidebar.querySelector('.sidebar-inner');
+    if (inner && nav && nav.children.length) {
+        var links = nav.cloneNode(true);
+        links.removeAttribute('id');
+        links.className = 'mobile-site-links';
+        inner.prepend(links);
+    }
+    button.setAttribute('aria-controls', sidebar ? sidebar.id : nav.id);
+    document.addEventListener('keydown', function(event) {
+        if (button.getAttribute('aria-expanded') !== 'true') return;
+        if (event.key === 'Escape') {
+            event.preventDefault();
+            toggleSidebar();
+        } else if (event.key === 'Tab') {
+            var links = Array.from((sidebar || nav).querySelectorAll('a[href], button, input, select'))
+                .filter(function(el) { return !el.disabled && el.getClientRects().length; });
+            var first = links[0], last = links[links.length - 1];
+            if (!event.shiftKey && document.activeElement === last ||
+                event.shiftKey && document.activeElement === first) {
+                event.preventDefault();
+                button.focus();
+            } else if (document.activeElement === button && first) {
+                event.preventDefault();
+                (event.shiftKey ? last : first).focus();
+            }
+        }
+    });
+    window.matchMedia('(max-width: 768px)').addEventListener('change', function() {
+        if (button.getAttribute('aria-expanded') === 'true') toggleSidebar();
+    });
+})();
 
 // ========== Page Progress Indicator ==========
 (function() {
@@ -117,35 +163,44 @@ function toggleSidebar() {
     var focusedIdx = -1;
     var debounceTimer = null;
 
+    var indexRequest = null;
+    var revision = 0;
+    var meta = document.querySelector('meta[name="novel-base"]');
+    var prefix = (meta && meta.content || '').replace(/^\/+|\/+$/g, '');
+    var base = prefix ? '/' + prefix + '/' : '/';
+    var grams = new Map();
+    var chinese = /^zh(?:-|$)/i.test(document.documentElement.lang);
+
     function loadIndex() {
-        if (searchIndex) return Promise.resolve();
-        var meta = document.querySelector('meta[name="novel-base"]');
-        var base = (meta && meta.content) ? meta.content : '/';
-        if (!base.endsWith('/')) base += '/';
-        return fetch(base + 'assets/search-index.json')
-            .then(function(r) { return r.json(); })
-            .then(function(data) { searchIndex = data; })
-            .catch(function(e) { console.warn('Failed to load search index:', e); });
-    }
-
-    // Bigram generation for fuzzy matching
-    function bigrams(str) {
-        var s = str.toLowerCase();
-        var set = {};
-        for (var i = 0; i < s.length - 1; i++) {
-            set[s.substring(i, i + 2)] = true;
+        if (!indexRequest) {
+            indexRequest = fetch(base + 'assets/search-index.json')
+                .then(function(response) {
+                    if (!response.ok) throw new Error('HTTP ' + response.status);
+                    return response.json();
+                })
+                .then(function(data) { searchIndex = data; })
+                .catch(function(error) { indexRequest = null; throw error; });
         }
-        return set;
+        return indexRequest;
     }
 
-    function bigramSimilarity(a, b) {
-        var ba = bigrams(a);
-        var bb = bigrams(b);
-        var intersection = 0;
-        var union = 0;
-        for (var k in ba) { union++; if (bb[k]) intersection++; }
-        for (var k2 in bb) { if (!ba[k2]) union++; }
-        return union === 0 ? 0 : intersection / union;
+    function bigrams(text) {
+        var result = new Set();
+        for (var i = 0; i < text.length - 1; i++) result.add(text.slice(i, i + 2));
+        return result;
+    }
+
+    function fuzzyMatch(text, queryGrams, threshold) {
+        var candidate = grams.get(text);
+        if (!candidate) {
+            candidate = bigrams(text);
+            grams.set(text, candidate);
+        }
+        if (!queryGrams.size || Math.min(candidate.size, queryGrams.size) <=
+            threshold * Math.max(candidate.size, queryGrams.size)) return false;
+        var common = 0;
+        queryGrams.forEach(function(pair) { if (candidate.has(pair)) common++; });
+        return common > threshold * (queryGrams.size + candidate.size - common);
     }
 
     function clearNode(el) {
@@ -177,13 +232,13 @@ function toggleSidebar() {
 
     function safeSearchHref(routePath, anchor) {
         var path = asSearchText(routePath);
-        if (path.charAt(0) !== '/' || path.indexOf('//') === 0 || /[\u0000-\u001f\u007f]/.test(path)) {
+        if (path.charAt(0) !== '/' || path.indexOf('//') === 0 || path.includes('\\') || /[\u0000-\u001f\u007f]/.test(path)) {
             return '#';
         }
         if (anchor) {
             path += '#' + encodeURIComponent(asSearchText(anchor).replace(/[\u0000-\u001f\u007f#\s]/g, ''));
         }
-        return path;
+        return base + path.slice(1);
     }
 
     function resultLink(href, idx) {
@@ -200,6 +255,7 @@ function toggleSidebar() {
     function search(query) {
         if (!searchIndex || !query) return [];
         var q = query.toLowerCase();
+        var queryGrams = bigrams(q);
         var results = [];
 
         for (var i = 0; i < searchIndex.length; i++) {
@@ -208,7 +264,7 @@ function toggleSidebar() {
 
             // Title matching
             if (item.title.toLowerCase().indexOf(q) >= 0) score += 20;
-            else if (bigramSimilarity(item.title, query) > 0.3) score += 12;
+            else if (fuzzyMatch(item.title.toLowerCase(), queryGrams, 0.3)) score += 12;
 
             // Section-level matching
             var matchedSections = [];
@@ -217,9 +273,9 @@ function toggleSidebar() {
                     var sec = item.sections[s];
                     var secScore = 0;
                     if (sec.heading.toLowerCase().indexOf(q) >= 0) secScore += 8;
-                    else if (bigramSimilarity(sec.heading, query) > 0.3) secScore += 5;
+                    else if (fuzzyMatch(sec.heading.toLowerCase(), queryGrams, 0.3)) secScore += 5;
                     if (sec.content.toLowerCase().indexOf(q) >= 0) secScore += 2;
-                    else if (bigramSimilarity(sec.content.substring(0, 200), query) > 0.2) secScore += 1;
+                    else if (fuzzyMatch(sec.content.substring(0, 200).toLowerCase(), queryGrams, 0.2)) secScore += 1;
                     if (secScore > 0) {
                         matchedSections.push({ section: sec, score: secScore });
                         score += secScore;
@@ -246,17 +302,21 @@ function toggleSidebar() {
         return results.slice(0, 10);
     }
 
+    function renderStatus(message) {
+        focusedIdx = -1;
+        clearNode(results);
+        var status = document.createElement('div');
+        status.className = 'search-result-item';
+        status.textContent = message;
+        results.appendChild(status);
+        results.classList.add('active');
+    }
+
     function renderResults(scored, query) {
         focusedIdx = -1;
         clearNode(results);
         if (scored.length === 0) {
-            var empty = document.createElement('div');
-            empty.className = 'search-result-item';
-            var title = document.createElement('div');
-            title.className = 'search-result-title';
-            title.textContent = 'No results';
-            empty.appendChild(title);
-            results.appendChild(empty);
+            renderStatus(chinese ? '没有匹配结果' : 'No results');
         } else {
             var fragment = document.createDocumentFragment();
             var idx = 0;
@@ -331,21 +391,38 @@ function toggleSidebar() {
         }
     }
 
-    input.addEventListener('focus', function() { loadIndex(); });
-
-    input.addEventListener('input', function() {
+    function updateSearch() {
+        var current = ++revision;
         clearTimeout(debounceTimer);
+        var query = input.value.trim();
+        if (!query) {
+            results.classList.remove('active');
+            clearNode(results);
+            return;
+        }
         debounceTimer = setTimeout(function() {
-            var q = input.value.trim();
-            if (!q) {
-                results.classList.remove('active');
-                clearNode(results);
-                return;
-            }
-            var items = search(q);
-            renderResults(items, q);
+            if (!searchIndex) renderStatus(chinese ? '正在加载搜索索引…' : 'Loading search index…');
+            loadIndex().then(function() {
+                if (revision === current) renderResults(search(query), query);
+            }).catch(function() {
+                if (revision === current) renderStatus(chinese ? '搜索索引加载失败，请重新输入以重试。' :
+                    'Could not load search. Type again to retry.');
+            });
         }, 150);
+    }
+
+    function closeResults() {
+        revision++;
+        clearTimeout(debounceTimer);
+        results.classList.remove('active');
+        focusedIdx = -1;
+    }
+
+    input.addEventListener('focus', function() {
+        if (input.value.trim()) updateSearch();
+        else loadIndex().catch(function() { /* Retry when a query is entered. */ });
     });
+    input.addEventListener('input', updateSearch);
 
     input.addEventListener('keydown', function(e) {
         var items = results.querySelectorAll('.search-result-item[data-idx]');
@@ -362,7 +439,7 @@ function toggleSidebar() {
             var focused = items[focusedIdx];
             if (focused) window.location.href = focused.getAttribute('href');
         } else if (e.key === 'Escape') {
-            results.classList.remove('active');
+            closeResults();
             input.blur();
         }
     });
@@ -371,13 +448,15 @@ function toggleSidebar() {
     document.addEventListener('keydown', function(e) {
         if (e.key === '/' && document.activeElement !== input && !['INPUT', 'TEXTAREA'].includes(document.activeElement.tagName)) {
             e.preventDefault();
+            var toggle = document.querySelector('.sidebar-toggle');
+            if (toggle && toggle.offsetWidth && toggle.getAttribute('aria-expanded') !== 'true') toggleSidebar();
             input.focus();
         }
     });
 
     document.addEventListener('click', function(e) {
         if (!e.target.closest('.search-box')) {
-            results.classList.remove('active');
+            closeResults();
         }
     });
 })();
@@ -522,6 +601,19 @@ document.addEventListener('click', function(e) {
             } catch (_) {}
             if (actions) actions.hidden = true;
             if (thanks) thanks.hidden = false;
+        });
+    });
+})();
+
+
+// Register the offline shell at the same scope for every built-in layout.
+(function() {
+    var manifest = document.querySelector('link[rel="manifest"]');
+    if (!manifest || !('serviceWorker' in navigator)) return;
+    var script = new URL('service-worker.js', manifest.href);
+    window.addEventListener('load', function() {
+        navigator.serviceWorker.register(script.href).catch(function(error) {
+            console.warn('Service worker registration failed:', error);
         });
     });
 })();
