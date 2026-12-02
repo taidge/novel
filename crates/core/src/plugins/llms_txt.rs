@@ -2,7 +2,7 @@ use std::path::{Path, PathBuf};
 
 use gray_matter::Matter;
 use gray_matter::engine::YAML;
-use novel_shared::PageData;
+use crate::types::PageData;
 
 use crate::plugin::{BuiltSiteView, Plugin};
 use crate::util::strip_html_tags;
@@ -252,8 +252,8 @@ fn escape_markdown_link_text(s: &str) -> String {
 mod tests {
     use std::collections::HashMap;
 
-    use novel_shared::config::SiteConfig;
-    use novel_shared::{FrontMatter, PageData, RouteMeta};
+    use crate::config::SiteConfig;
+    use crate::types::{FrontMatter, PageData, RouteMeta};
 
     use super::*;
 
@@ -348,7 +348,7 @@ mod tests {
         let config = SiteConfig::default();
         let mut home = page("/", "index.md", "index");
         home.frontmatter.layout = Some("home".to_string());
-        home.frontmatter.hero = Some(novel_shared::Hero {
+        home.frontmatter.hero = Some(crate::types::Hero {
             name: "Novel".to_string(),
             text: None,
             tagline: Some("Fast documentation".to_string()),

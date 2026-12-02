@@ -3,7 +3,7 @@
 use std::path::Path;
 
 use anyhow::Result;
-use novel_shared::config::SassConfig;
+use crate::config::SassConfig;
 
 /// Compile every entry in the config and write the resulting CSS to
 /// `output_dir/<output>`. The input path is resolved against `project_root`.

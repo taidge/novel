@@ -9,33 +9,33 @@ license.workspace = true
 repository.workspace = true
 
 [features]
-default = []
-salvo = ["dep:salvo"]
-tera = ["dep:tera", "dep:tera-contrib"]
-handlebars = ["dep:handlebars"]
-sass = ["dep:grass"]
-images = ["dep:image"]
+default = ["engine"]
+engine = ["dep:time", "dep:pulldown-cmark", "dep:percent-encoding", "dep:gray_matter", "dep:syntect", "dep:walkdir", "dep:minijinja", "dep:tracing", "dep:thiserror", "dep:rayon", "dep:tempfile", "dep:slug", "dep:regex", "dep:rust-embed"]
+salvo = ["engine", "dep:salvo"]
+tera = ["engine", "dep:tera", "dep:tera-contrib"]
+handlebars = ["engine", "dep:handlebars"]
+sass = ["engine", "dep:grass"]
+images = ["engine", "dep:image"]
 
 [dependencies]
-time = { workspace = true }
+time = { workspace = true, optional = true }
 salvo = { workspace = true, optional = true }
-novel-shared = { version = "0.7.1", path = "../shared" }
 serde = { workspace = true }
 serde_json = { workspace = true }
-pulldown-cmark = { workspace = true }
-percent-encoding = "2"
-gray_matter = { workspace = true }
-syntect = { workspace = true }
-walkdir = { workspace = true }
-minijinja = { workspace = true }
-tracing = { workspace = true }
+pulldown-cmark = { workspace = true, optional = true }
+percent-encoding = { version = "2", optional = true }
+gray_matter = { workspace = true, optional = true }
+syntect = { workspace = true, optional = true }
+walkdir = { workspace = true, optional = true }
+minijinja = { workspace = true, optional = true }
+tracing = { workspace = true, optional = true }
 anyhow = { workspace = true }
-thiserror = { workspace = true }
-rayon = { workspace = true }
-tempfile = "3"
-slug = { workspace = true }
-regex = { workspace = true }
-rust-embed = { workspace = true }
+thiserror = { workspace = true, optional = true }
+rayon = { workspace = true, optional = true }
+tempfile = { version = "3", optional = true }
+slug = { workspace = true, optional = true }
+regex = { workspace = true, optional = true }
+rust-embed = { workspace = true, optional = true }
 tera = { workspace = true, optional = true }
 tera-contrib = { version = "0.3", optional = true, features = ["date", "filesize_format", "json", "rand", "regex", "slug", "urlencode"] }
 handlebars = { workspace = true, optional = true }

@@ -1,5 +1,5 @@
 use anyhow::Result;
-use novel_shared::{FrontMatter, HeadTag};
+use crate::types::{FrontMatter, HeadTag};
 
 use crate::dates::validate_frontmatter_dates;
 
@@ -145,7 +145,7 @@ fn is_safe_url(value: &str) -> bool {
 mod tests {
     use std::collections::HashMap;
 
-    use novel_shared::{FrontMatter, HeadTag};
+    use crate::types::{FrontMatter, HeadTag};
 
     use super::validate_frontmatter;
 

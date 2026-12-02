@@ -14,7 +14,6 @@ path = "src/main.rs"
 
 [dependencies]
 http-body-util = "0.1"
-novel-shared = { version = "0.7.1", path = "../shared" }
 novel-core = { version = "0.7.1", path = "../core", features = ["salvo", "sass", "images", "tera", "handlebars"] }
 clap = { workspace = true }
 tokio = { workspace = true }

@@ -7,7 +7,7 @@
 
 use std::collections::HashMap;
 
-use novel_shared::PageData;
+use crate::types::PageData;
 use serde::{Deserialize, Serialize};
 
 use crate::error::{NovelError, NovelResult};

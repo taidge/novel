@@ -5,7 +5,7 @@ use std::sync::LazyLock;
 use anyhow::Result;
 use gray_matter::Matter;
 use gray_matter::engine::YAML;
-use novel_shared::{FrontMatter, PageData, RouteMeta, TocItem};
+use crate::types::{FrontMatter, PageData, RouteMeta, TocItem};
 use pulldown_cmark::{CodeBlockKind, CowStr, Event, Options, Parser, Tag, TagEnd, html};
 use regex::Regex;
 use slug::slugify;
@@ -657,7 +657,7 @@ pub fn collect_internal_links(html: &str) -> Vec<String> {
 
 #[cfg(test)]
 mod tests {
-    use novel_shared::RouteMeta;
+    use crate::types::RouteMeta;
 
     use super::*;
 

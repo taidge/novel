@@ -2,8 +2,8 @@
 
 use std::collections::{BTreeMap, HashMap};
 
-use novel_shared::PageData;
-use novel_shared::config::TaxonomyConfig;
+use crate::types::PageData;
+use crate::config::TaxonomyConfig;
 use slug::slugify;
 
 /// `term -> Vec<page_index>` for one taxonomy.

@@ -6,8 +6,8 @@ mod tera_engine;
 
 use std::path::{Path, PathBuf};
 
-use novel_shared::config::SiteConfig;
-use novel_shared::{NavItem, PageData, SidebarItem, TocItem};
+use crate::config::SiteConfig;
+use crate::types::{NavItem, PageData, SidebarItem, TocItem};
 use serde::Serialize;
 
 use crate::error::{NovelError, NovelResult};
@@ -506,7 +506,7 @@ mod tests {
     }
 
     #[cfg(any(feature = "tera", feature = "handlebars"))]
-    fn home_page_with_feature(url: &str) -> novel_shared::PageData {
+    fn home_page_with_feature(url: &str) -> crate::types::PageData {
         serde_json::from_value(serde_json::json!({
             "route": {
                 "route_path": "/",

@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use novel_shared::RouteMeta;
+use crate::types::RouteMeta;
 
 /// File extensions recognised as content pages.
 const CONTENT_EXTENSIONS: &[&str] = &[".md", ".typ"];
@@ -223,12 +223,12 @@ impl crate::BuiltSite {
                 check(&item.url, &owner);
             }
         }
-        fn visit(items: &[novel_shared::SidebarItem], check: &mut impl FnMut(&str)) {
+        fn visit(items: &[crate::types::SidebarItem], check: &mut impl FnMut(&str)) {
             for item in items {
                 match item {
-                    novel_shared::SidebarItem::Link { url, .. } => check(url),
-                    novel_shared::SidebarItem::Group { items, .. } => visit(items, check),
-                    novel_shared::SidebarItem::Divider => {}
+                    crate::types::SidebarItem::Link { url, .. } => check(url),
+                    crate::types::SidebarItem::Group { items, .. } => visit(items, check),
+                    crate::types::SidebarItem::Divider => {}
                 }
             }
         }

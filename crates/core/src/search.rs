@@ -1,4 +1,4 @@
-use novel_shared::{PageData, SearchIndexEntry, SearchSection};
+use crate::types::{PageData, SearchIndexEntry, SearchSection};
 
 use crate::util::strip_html_tags;
 
@@ -24,7 +24,7 @@ pub fn generate_search_index(pages: &[PageData]) -> Vec<SearchIndexEntry> {
 }
 
 /// Extract content sections split by headings for section-level search
-fn extract_sections(html: &str, toc: &[novel_shared::TocItem]) -> Vec<SearchSection> {
+fn extract_sections(html: &str, toc: &[crate::types::TocItem]) -> Vec<SearchSection> {
     if toc.is_empty() {
         return vec![];
     }

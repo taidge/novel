@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 
-use novel_shared::NavItem;
-use novel_shared::config::{LocaleConfig, SiteConfig, VersionConfig};
+use crate::types::NavItem;
+use crate::config::{LocaleConfig, SiteConfig, VersionConfig};
 
 use crate::{
     combine_route_prefixes, config_for_locale, is_current_version, normalize_route_prefix,

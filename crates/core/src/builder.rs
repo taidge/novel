@@ -1,8 +1,8 @@
 use std::collections::HashMap;
 use std::path::Path;
 
-use novel_shared::config::SiteConfig;
-use novel_shared::{NavItem, PageData, PageLink, SidebarItem};
+use crate::config::SiteConfig;
+use crate::types::{NavItem, PageData, PageLink, SidebarItem};
 use rayon::prelude::*;
 use tracing::info;
 
@@ -328,7 +328,7 @@ fn set_prev_next_links(pages: &mut [PageData]) {
 fn compute_breadcrumbs(
     pages: &mut [PageData],
     collections: &HashMap<String, crate::content::Collection>,
-    pagination: &novel_shared::config::PaginationConfig,
+    pagination: &crate::config::PaginationConfig,
 ) {
     // Build a map of route_path -> title for quick lookup
     let title_map: HashMap<String, String> = pages

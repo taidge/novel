@@ -5,7 +5,7 @@ use std::sync::LazyLock;
 use anyhow::Result;
 use gray_matter::Matter;
 use gray_matter::engine::YAML;
-use novel_shared::{FrontMatter, PageData, RouteMeta, TocItem};
+use crate::types::{FrontMatter, PageData, RouteMeta, TocItem};
 use regex::Regex;
 use slug::slugify;
 

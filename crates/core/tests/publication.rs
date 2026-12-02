@@ -1,3 +1,5 @@
+#![cfg(feature = "engine")]
+
 use std::fs;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -16,7 +18,7 @@ impl Plugin for Marker {
         "marker"
     }
 
-    fn on_config(&self, config: &mut novel_shared::SiteConfig) {
+    fn on_config(&self, config: &mut novel_core::config::SiteConfig) {
         config.title.push_str(" edition");
     }
 
@@ -119,7 +121,7 @@ fn checked_output_rejects_links_leading_outside_the_project_or_into_sources() {
         }
         panic!("could not create directory link: {e}");
     }
-    let config = novel_shared::SiteConfig {
+    let config = novel_core::config::SiteConfig {
         output_dir: "linked/output".to_owned(),
         ..Default::default()
     };

@@ -4,7 +4,7 @@ use anyhow::Result;
 use tracing::info;
 
 pub fn run_new_page(project_root: &Path, page_path: &str, layout: &str) -> Result<()> {
-    let config = novel_shared::SiteConfig::load(project_root)?;
+    let config = novel_core::config::SiteConfig::load(project_root)?;
     let docs_root = config.docs_root_checked(project_root)?;
     let layout = validate_layout(layout)?;
     let relative_file_path = page_file_path(page_path)?;

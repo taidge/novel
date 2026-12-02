@@ -20,8 +20,8 @@
 use std::cmp::Reverse;
 use std::collections::HashMap;
 
-use novel_shared::PageData;
-use novel_shared::config::SiteConfig;
+use crate::types::PageData;
+use crate::config::SiteConfig;
 use slug::slugify;
 
 use crate::content::{self, Collection};

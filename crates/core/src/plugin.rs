@@ -2,8 +2,8 @@ use std::collections::HashMap;
 use std::path::Path;
 use std::sync::{Arc, Mutex, MutexGuard};
 
-use novel_shared::config::SiteConfig;
-use novel_shared::{NavItem, PageData, SidebarItem};
+use crate::config::SiteConfig;
+use crate::types::{NavItem, PageData, SidebarItem};
 
 #[derive(Clone, Default)]
 pub(crate) struct PluginRegistry(Arc<Mutex<PluginSet>>);

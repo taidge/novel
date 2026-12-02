@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use novel_shared::PageData;
+use crate::types::PageData;
 
 use crate::plugin::{BuiltSiteView, Plugin};
 use crate::plugins::llms_txt::{is_public_page, page_source_markdown};
@@ -82,7 +82,7 @@ fn markdown_output_path(route_path: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use novel_shared::config::SiteConfig;
+    use crate::config::SiteConfig;
 
     use super::*;
     use crate::plugin::BuiltSiteView;

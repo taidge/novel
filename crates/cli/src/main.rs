@@ -120,7 +120,7 @@ async fn main() -> Result<()> {
         }
         Commands::Preview { port, host } => {
             info!("Previewing built site on http://{}:{}", host, port);
-            let config = novel_shared::SiteConfig::load(&project_root)?;
+            let config = novel_core::config::SiteConfig::load(&project_root)?;
             let output_dir = config.output_dir_checked(&project_root)?;
             dev::serve_static(&output_dir, &config.base, &host, port).await?;
         }

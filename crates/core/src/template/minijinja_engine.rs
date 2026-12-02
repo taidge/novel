@@ -1,7 +1,7 @@
 use std::path::{Component, Path, PathBuf};
 
 use minijinja::{Environment, Error as MiniJinjaError, ErrorKind, Value};
-use novel_shared::config::SiteConfig;
+use crate::config::SiteConfig;
 use rust_embed::Embed;
 
 use super::{RenderContext, TemplateRenderer};

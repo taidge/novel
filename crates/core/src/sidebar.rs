@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use novel_shared::{NavItem, PageData, SidebarItem};
+use crate::types::{NavItem, PageData, SidebarItem};
 use serde::Deserialize;
 
 use crate::error::{NovelError, NovelResult};
@@ -152,7 +152,7 @@ fn auto_generate_sidebar_items(prefix: &str, pages: &[&PageData]) -> Vec<Sidebar
 pub fn generate_nav(
     pages: &[PageData],
     collections: &HashMap<String, crate::content::Collection>,
-    pagination: &novel_shared::config::PaginationConfig,
+    pagination: &crate::config::PaginationConfig,
 ) -> Vec<NavItem> {
     let mut dirs: Vec<String> = Vec::new();
 

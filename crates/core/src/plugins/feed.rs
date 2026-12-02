@@ -1,6 +1,6 @@
 use std::collections::BTreeSet;
 
-use novel_shared::PageData;
+use crate::types::PageData;
 
 use crate::plugin::{BuiltSiteView, Plugin};
 

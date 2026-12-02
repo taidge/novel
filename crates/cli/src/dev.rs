@@ -6,7 +6,7 @@ use anyhow::Result;
 use http_body_util::BodyExt;
 use notify::{Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher};
 use novel_core::Novel;
-use novel_shared::SiteConfig;
+use novel_core::config::SiteConfig;
 use salvo::http::header;
 use salvo::prelude::*;
 use salvo::sse::{SseEvent, SseKeepAlive};
@@ -382,7 +382,7 @@ fn server_url(host: &str, port: u16) -> String {
 
 #[cfg(test)]
 mod tests {
-    use novel_shared::config::{SassConfig, ThemeConfig};
+    use novel_core::config::{SassConfig, ThemeConfig};
 
     use super::*;
 

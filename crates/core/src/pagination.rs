@@ -74,7 +74,7 @@ pub fn paginate(
 
 pub(crate) fn first_page_url(
     base: &str,
-    config: &novel_shared::config::PaginationConfig,
+    config: &crate::config::PaginationConfig,
 ) -> String {
     page_url(base, 1, &config.page_path, config.first_page_in_root)
 }

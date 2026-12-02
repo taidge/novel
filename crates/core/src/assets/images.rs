@@ -6,7 +6,7 @@
 use std::path::Path;
 
 use anyhow::Result;
-use novel_shared::config::ImagesConfig;
+use crate::config::ImagesConfig;
 
 #[cfg(feature = "images")]
 const SUPPORTED_EXTS: &[&str] = &["jpg", "jpeg", "png", "webp"];

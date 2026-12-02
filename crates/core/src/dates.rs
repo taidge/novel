@@ -1,5 +1,5 @@
 use anyhow::Result;
-use novel_shared::FrontMatter;
+use crate::types::FrontMatter;
 use time::format_description::well_known::Rfc3339;
 use time::{OffsetDateTime, UtcOffset};
 

@@ -57,16 +57,19 @@ pub fn run_check(project_root: &Path) -> Result<()> {
     Ok(())
 }
 
-fn collect_sidebar_links<'a>(items: &'a [novel_shared::SidebarItem], links: &mut HashSet<&'a str>) {
+fn collect_sidebar_links<'a>(
+    items: &'a [novel_core::types::SidebarItem],
+    links: &mut HashSet<&'a str>,
+) {
     for item in items {
         match item {
-            novel_shared::SidebarItem::Link { url, .. } => {
+            novel_core::types::SidebarItem::Link { url, .. } => {
                 links.insert(url.as_str());
             }
-            novel_shared::SidebarItem::Group { items, .. } => {
+            novel_core::types::SidebarItem::Group { items, .. } => {
                 collect_sidebar_links(items, links);
             }
-            novel_shared::SidebarItem::Divider => {}
+            novel_core::types::SidebarItem::Divider => {}
         }
     }
 }
