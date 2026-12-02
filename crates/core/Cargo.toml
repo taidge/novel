@@ -10,7 +10,7 @@ repository.workspace = true
 [features]
 default = []
 salvo = ["dep:salvo"]
-tera = ["dep:tera"]
+tera = ["dep:tera", "dep:tera-contrib"]
 handlebars = ["dep:handlebars"]
 sass = ["dep:grass"]
 images = ["dep:image"]
@@ -37,6 +37,7 @@ regex = { workspace = true }
 globset = { workspace = true }
 rust-embed = { workspace = true }
 tera = { workspace = true, optional = true }
+tera-contrib = { version = "0.3", optional = true, features = ["date", "filesize_format", "json", "rand", "regex", "slug", "urlencode"] }
 handlebars = { workspace = true, optional = true }
 toml = { workspace = true }
 grass = { workspace = true, optional = true }

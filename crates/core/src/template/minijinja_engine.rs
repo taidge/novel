@@ -186,8 +186,7 @@ impl TemplateRenderer for MiniJinjaRenderer {
             .env
             .get_template(template_name)
             .map_err(|e| NovelError::Template(e.to_string()))?;
-        let value = minijinja::Value::from_serialize(ctx);
-        tmpl.render(value)
+        tmpl.render(minijinja::value::Serde(ctx))
             .map_err(|e| NovelError::Template(e.to_string()))
     }
 }

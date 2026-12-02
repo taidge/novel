@@ -271,6 +271,8 @@ template_engine = "tera"        # or "handlebars" or "minijinja" (default)
 
 Each engine has its own built-in template set under `crates/core/templates_tera/` and `crates/core/templates_hbs/`. Overrides in your project `templates/` folder must match the syntax of the engine you pick.
 
+Novel 0.7 uses MiniJinja 3 and Tera 2. Check custom templates against the selected engine when upgrading. The Tera renderer registers the date, URL encoding, and JSON filters used by existing themes.
+
 ## 7. Custom assets (CSS / JS)
 
 The default stylesheet and JS are compiled into the binary as `style.css` and `main.js`, and written to `<output_dir>/assets/` on every build. You have three options for shipping additional assets:

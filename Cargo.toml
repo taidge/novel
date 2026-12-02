@@ -10,7 +10,7 @@ license = "Apache-2.0"
 repository = "https://github.com/taidge/novel"
 
 [workspace.dependencies]
-time = { version = "0.3.53", features = ["formatting", "parsing"] }
+time = { version = "0.3.55", features = ["formatting", "parsing"] }
 # Serialization
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
@@ -33,14 +33,14 @@ tokio-stream = { version = "0.1", features = ["sync"] }
 
 # File system
 walkdir = "2"
-notify = "8"
+notify = "9"
 globset = "0.4"
 
 # Web server
-salvo = { version = "0.94.0", default-features = false, features = ["http1", "server", "serve-static", "sse"] }
+salvo = { version = "1.2.1", default-features = false, features = ["http1", "server", "serve-static", "sse"] }
 
 # Templating
-minijinja = { version = "2", features = ["loader", "json"] }
+minijinja = { version = "3", features = ["json", "serde"] }
 
 # Logging
 tracing = "0.1"
@@ -50,7 +50,7 @@ tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 rust-embed = "8"
 
 # Alternative template engines
-tera = "1"
+tera = "2"
 handlebars = "6"
 
 # Utilities
