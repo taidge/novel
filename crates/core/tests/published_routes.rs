@@ -236,3 +236,41 @@ name = "English"
     let redirect = fs::read_to_string(output.join("index.html")).unwrap();
     assert!(redirect.contains("/book/v/current/en-US/"));
 }
+
+#[test]
+fn sidebar_prefixes_match_complete_path_segments() {
+    let project = tempfile::tempdir().unwrap();
+    let root = project.path();
+    write(
+        root,
+        "novel.toml",
+        r#"
+[[theme.sidebar."/"]]
+type = "link"
+text = "Root sidebar marker"
+url = "/guidebook"
+[[theme.sidebar."/guide"]]
+type = "link"
+text = "Guide sidebar marker"
+url = "/guide"
+[[theme.sidebar."/guide/nested/"]]
+type = "link"
+text = "Nested sidebar marker"
+url = "/guide/nested/article"
+"#,
+    );
+    let cases = [
+        ("/guide", "Guide sidebar marker"),
+        ("/guide/topic", "Guide sidebar marker"),
+        ("/guide/nested/article", "Nested sidebar marker"),
+        ("/guidebook", "Root sidebar marker"),
+    ];
+    for (route, _) in cases {
+        write(root, &format!("docs{route}.md"), "# Article");
+    }
+    let site = DirNovel::load(root).unwrap().build().unwrap();
+    for (route, expected) in cases {
+        let html = site.render_page(site.page(route).unwrap()).unwrap();
+        assert!(html.contains(expected), "{route} should render {expected}");
+    }
+}

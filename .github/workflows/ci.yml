@@ -30,16 +30,20 @@ jobs:
         with:
           components: clippy
       - uses: Swatinem/rust-cache@v2
-      - run: cargo clippy --workspace --all-targets --all-features -- -D warnings
+      - run: cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
 
   msrv:
-    name: MSRV (Rust 1.94)
+    name: MSRV (Rust 1.96)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@1.94.0
+      - uses: dtolnay/rust-toolchain@1.96.0
+        with:
+          components: clippy
       - uses: Swatinem/rust-cache@v2
-      - run: cargo check --locked --workspace --all-targets --all-features
+      - run: cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
+      - name: Lint the standalone core library with default features
+        run: cargo clippy --locked -p novel-core --all-targets -- -D warnings
 
   audit:
     name: dependency audit
@@ -64,8 +68,8 @@ jobs:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
-      - run: cargo build --workspace --all-features --verbose
-      - run: cargo test --workspace --all-features --verbose
+      - run: cargo build --locked --workspace --all-features --verbose
+      - run: cargo test --locked --workspace --all-features --verbose
       - name: Exercise CLI routes and generated site links
         run: python scripts/test_site.py target/debug/novel
 
@@ -74,16 +78,20 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - name: Test browser search interactions
         run: node --test crates/core/tests/site-ui.test.cjs
-      - name: Build novel CLI
-        run: cargo build -p novel-cli --release
+      - name: Install novel CLI from the checked-out Git revision
+        run: |
+          cargo install --locked --git "file://$GITHUB_WORKSPACE" --rev "$GITHUB_SHA" --root "$RUNNER_TEMP/novel-cli" novel-cli
+          echo "$RUNNER_TEMP/novel-cli/bin" >> "$GITHUB_PATH"
       - name: Build the docs site with it
-        run: ./target/release/novel build
+        run: novel build
       - name: Check the docs site with it
-        run: ./target/release/novel check
+        run: novel check
 
   package:
     name: package

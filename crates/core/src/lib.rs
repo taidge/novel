@@ -522,6 +522,12 @@ fn version_route_prefix(versions: &VersioningConfig, version: &VersionConfig) ->
     }
 }
 
+fn matches_route_prefix(route: &str, prefix: &str) -> bool {
+    route
+        .strip_prefix(prefix)
+        .is_some_and(|tail| tail.is_empty() || prefix.ends_with('/') || tail.starts_with('/'))
+}
+
 fn normalize_route_prefix(prefix: &str) -> String {
     let trimmed = prefix.trim().trim_matches('/');
     if trimmed.is_empty() {
@@ -978,9 +984,7 @@ impl BuiltSite {
 
     fn render_context_for_route(&self, route: &str) -> (&SiteConfig, &[NavItem]) {
         for scope in &self.scopes {
-            if let Some(tail) = route.strip_prefix(&scope.prefix)
-                && (tail.is_empty() || tail.starts_with('/'))
-            {
+            if matches_route_prefix(route, &scope.prefix) {
                 return (&scope.config, &scope.nav);
             }
         }
@@ -1004,7 +1008,7 @@ impl BuiltSite {
         for page in pages {
             if let Some(k) = keys
                 .iter()
-                .find(|k| page.route.route_path.starts_with(k.as_str()))
+                .find(|k| matches_route_prefix(&page.route.route_path, k))
             {
                 out.insert(page.route.route_path.clone(), (*k).clone());
             }

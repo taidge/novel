@@ -1,6 +1,6 @@
 use anyhow::Result;
 use novel_core::Novel;
-use std::path::Path;
+use std::{collections::HashSet, path::Path};
 use tracing::{info, warn};
 
 pub fn run_check(project_root: &Path) -> Result<()> {
@@ -23,11 +23,10 @@ pub fn run_check(project_root: &Path) -> Result<()> {
     }
 
     // Check for orphan pages (not in any sidebar)
-    let sidebar = site.sidebar();
-    let sidebar_links: std::collections::HashSet<&str> = sidebar
-        .values()
-        .flat_map(|items| collect_sidebar_links(items))
-        .collect();
+    let mut sidebar_links = HashSet::new();
+    for items in site.sidebar().values() {
+        collect_sidebar_links(items, &mut sidebar_links);
+    }
 
     for page in site.pages() {
         if matches!(
@@ -56,18 +55,16 @@ pub fn run_check(project_root: &Path) -> Result<()> {
     Ok(())
 }
 
-fn collect_sidebar_links(items: &[novel_shared::SidebarItem]) -> Vec<&str> {
-    let mut links = Vec::new();
+fn collect_sidebar_links<'a>(items: &'a [novel_shared::SidebarItem], links: &mut HashSet<&'a str>) {
     for item in items {
         match item {
             novel_shared::SidebarItem::Link { url, .. } => {
-                links.push(url.as_str());
+                links.insert(url.as_str());
             }
             novel_shared::SidebarItem::Group { items, .. } => {
-                links.extend(collect_sidebar_links(items));
+                collect_sidebar_links(items, links);
             }
             novel_shared::SidebarItem::Divider => {}
         }
     }
-    links
 }

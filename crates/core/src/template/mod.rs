@@ -429,7 +429,6 @@ fn markdown_url(config: &SiteConfig, page: &PageData) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use novel_shared::PageData;
     use std::fs;
     use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -504,7 +503,8 @@ mod tests {
         assert!(rendered.contains("Page not found"));
     }
 
-    fn home_page_with_feature(url: &str) -> PageData {
+    #[cfg(any(feature = "tera", feature = "handlebars"))]
+    fn home_page_with_feature(url: &str) -> novel_shared::PageData {
         serde_json::from_value(serde_json::json!({
             "route": {
                 "route_path": "/",
@@ -531,56 +531,52 @@ mod tests {
 
     #[test]
     fn built_in_engines_render_scoped_paginated_lists_and_terms() {
-        for name in [
-            "minijinja",
-            #[cfg(feature = "tera")]
-            "tera",
-            #[cfg(feature = "handlebars")]
-            "handlebars",
-        ] {
-            let config = SiteConfig {
-                template_engine: name.into(),
-                base: "/manual/".into(),
-                lang: "zh-CN".into(),
-                ..SiteConfig::default()
-            };
-            let engine = TemplateEngine::new(None, &[], &config).unwrap();
-            let entry = crate::pagination::PageRef {
-                title: "Example article".into(),
-                url: "/zh/posts/one".into(),
-                published_at: None,
-                summary_html: None,
-            };
-            let pages = crate::pagination::paginate(
-                "/zh/posts/",
-                vec![entry.clone(), entry],
-                1,
-                "page",
-                true,
-            );
-            let html = engine
-                .render_list("Posts".into(), &pages[0], &config, &[])
-                .unwrap();
-            let html = html.replace("&#x2f;", "/").replace("&#x2F;", "/");
-            assert!(html.contains("Example article"), "{name}");
-            assert!(html.contains("/manual/zh/posts/one"), "{name}");
-            assert!(html.contains("/manual/zh/posts/page/2/"), "{name}");
-            assert!(html.contains("较早"), "{name}");
-            let terms = [TermSummary {
-                name: "Rust".into(),
-                slug: "rust".into(),
-                url: "/zh/tags/rust/".into(),
-                count: 2,
-            }];
-            let html = engine
-                .render_terms("Tags".into(), &terms, &config, &[])
-                .unwrap();
-            let html = html.replace("&#x2f;", "/").replace("&#x2F;", "/");
-            assert!(html.contains("/manual/zh/tags/rust/"), "{name}");
-            assert!(html.contains("Rust"), "{name}");
-        }
+        assert_scoped_lists_and_terms("minijinja");
+        #[cfg(feature = "tera")]
+        assert_scoped_lists_and_terms("tera");
+        #[cfg(feature = "handlebars")]
+        assert_scoped_lists_and_terms("handlebars");
     }
 
+    fn assert_scoped_lists_and_terms(name: &str) {
+        let config = SiteConfig {
+            template_engine: name.into(),
+            base: "/manual/".into(),
+            lang: "zh-CN".into(),
+            ..SiteConfig::default()
+        };
+        let engine = TemplateEngine::new(None, &[], &config).unwrap();
+        let entry = crate::pagination::PageRef {
+            title: "Example article".into(),
+            url: "/zh/posts/one".into(),
+            published_at: None,
+            summary_html: None,
+        };
+        let pages =
+            crate::pagination::paginate("/zh/posts/", vec![entry.clone(), entry], 1, "page", true);
+        let html = engine
+            .render_list("Posts".into(), &pages[0], &config, &[])
+            .unwrap();
+        let html = html.replace("&#x2f;", "/").replace("&#x2F;", "/");
+        assert!(html.contains("Example article"), "{name}");
+        assert!(html.contains("/manual/zh/posts/one"), "{name}");
+        assert!(html.contains("/manual/zh/posts/page/2/"), "{name}");
+        assert!(html.contains("较早"), "{name}");
+        let terms = [TermSummary {
+            name: "Rust".into(),
+            slug: "rust".into(),
+            url: "/zh/tags/rust/".into(),
+            count: 2,
+        }];
+        let html = engine
+            .render_terms("Tags".into(), &terms, &config, &[])
+            .unwrap();
+        let html = html.replace("&#x2f;", "/").replace("&#x2F;", "/");
+        assert!(html.contains("/manual/zh/tags/rust/"), "{name}");
+        assert!(html.contains("Rust"), "{name}");
+    }
+
+    #[cfg(any(feature = "tera", feature = "handlebars"))]
     fn assert_safe_alternate_feature_card(engine_name: &str) {
         let config = SiteConfig {
             template_engine: engine_name.to_string(),
