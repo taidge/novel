@@ -15,7 +15,16 @@ impl Plugin for FeedPlugin {
         &[crate::plugin::SiteOutput::Feed]
     }
 
-    fn on_build_complete(&self, site: &BuiltSiteView) -> Vec<(String, Vec<u8>)> {
+    fn output(&self) -> Option<&dyn crate::plugin::OutputPlugin> {
+        Some(self)
+    }
+}
+
+impl crate::plugin::OutputPlugin for FeedPlugin {
+    fn generate_files(
+        &self,
+        site: &BuiltSiteView<'_>,
+    ) -> anyhow::Result<crate::plugin::OutputFiles> {
         let mut out = Vec::new();
         if let Some(xml) = generate_feed_xml(site) {
             out.push(("feed.xml".to_string(), xml.into_bytes()));
@@ -36,7 +45,7 @@ impl Plugin for FeedPlugin {
                 out.push((format!("{}/feed.xml", col), xml.into_bytes()));
             }
         }
-        out
+        Ok(out)
     }
 }
 

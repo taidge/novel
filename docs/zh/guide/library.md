@@ -33,12 +33,13 @@ novel-core = "0.8"
 
 ### 插件和渲染器迁移
 
-- `transform_html(&self, page: &ParsedPage) -> Option<String>` 接收解析后的源页面。读取 `page.content_html`，返回 `Some(html)` 替换正文，返回 `None` 保留当前正文。
-- `generate_pages(&self, input: &PageInputs<'_>) -> Vec<VirtualPage>` 在每个内容作用域执行一次，只接收其中可见的源页面。插件用 `VirtualPage::new("/reference", "参考", html)` 提供当前作用域的路由、标题和正文。Novel 统一处理发布条件、导航与路由冲突检查。
-- `on_page_built(&self, page: &PageData)` 在整站校验通过后接收最终页面，此时可以读取上下篇、翻译和版本链接。`ParsedPage`、`PageInputs` 和 `VirtualPage` 均从 `novel_core::plugin` 导入。
-  翻译与版本通过源文件标识匹配，虚拟页没有源文件，因此这两个列表为空。
+- 每次构建只调用一次 `Plugin::on_site`，从 `config.plugins` 读取配置。处理源内容时实现 `ContentPlugin`，并在 `Plugin::content` 中返回 `Some(self)`。
+- 每个版本与语言组合会调用一次 `on_scope`。Markdown 钩子接收包含作用域前缀的完整源键。`transform_html` 接收解析后的页面与作用域。返回 `Ok(Some(html))` 替换正文，返回 `Ok(None)` 保留正文。
+- `generate_pages` 接收可见的源页面与 `input.scope`。使用 `input.scope.source_key(&page.route.relative_path)` 取得源键。虚拟页使用作用域内路由，例如 `VirtualPage::new("/reference", "参考", html)`。虚拟页没有源键。
+- 通过 `Plugin::observer` 注册 `PageObserver`，在页面通过校验后接收通知。此时尚未发布。通过 `Plugin::output` 注册 `OutputPlugin`。没有额外产物时，`generate_files` 返回 `Ok(vec![])`。返回错误会中止构建或写入。
+- 钩子返回 `novel_core::plugin::PluginResult<T>`。将构建或写入错误向下转换为 `novel_core::error::NovelError`，匹配 `NovelError::Plugin` 即可读取插件名、阶段、可选的版本、语言、源键和原始错误。
 - 嵌入式构建通过 `.with_standard_plugins()` 使用 CLI 的输出插件，开发分支使用工厂注册单个扩展，例如 `.plugin(MyPlugin::default)` 或 `.plugin(|| MyPlugin::new())`。每次构建都会创建新实例，后续写盘始终使用该次构建的实例。仅在需要跨构建统计等场景显式共享状态。已发布的 0.8 版直接接收插件实例。
-- 两个 builder 都可以用 `.with_renderer(renderer)` 接入 `novel_core::template::TemplateRenderer` 实现。普通页面、列表和错误页均使用 `RenderContext<'_>` 传递模板数据，分页类型可从 `template::Paginator` 和 `template::PageRef` 导入。`Plugin::register_template_helpers` 用于扩展内置 MiniJinja 后端。
+- 两个 builder 都可以用 `.with_renderer(renderer)` 接入 `novel_core::template::TemplateRenderer` 实现。普通页面、列表和错误页均使用 `RenderContext<'_>` 传递模板数据，分页类型可从 `template::Paginator` 和 `template::PageRef` 导入。`template::MiniJinjaHook::register` 用于扩展内置 MiniJinja 后端。
 
 ## 快速开始
 
@@ -244,3 +245,32 @@ site.write_to("dist")?;
 let html = site.render_page(page)?;
 ```
 :::
+
+## 原地修改导航
+
+在开发分支上，实现 `NavigationHook` 并让 `Plugin::navigation` 返回 `Some(self)`。每个作用域在添加 URL 前缀前，按注册顺序将导航和侧栏的可变引用一起传给各钩子。通过 `NavigationInputs` 可以只读方式访问页面、配置和项目根目录。以下示例通过 `.plugin(|| Alphabetical)` 注册。
+
+```rust
+use std::collections::HashMap;
+use novel_core::model::navigation::{NavItem, SidebarItem};
+use novel_core::plugin::{NavigationHook, NavigationInputs, Plugin};
+
+struct Alphabetical;
+
+impl Plugin for Alphabetical {
+    fn name(&self) -> &str { "alphabetical" }
+    fn navigation(&self) -> Option<&dyn NavigationHook> { Some(self) }
+}
+
+impl NavigationHook for Alphabetical {
+    fn transform(
+        &self,
+        _input: &NavigationInputs<'_>,
+        nav: &mut Vec<NavItem>,
+        _sidebar: &mut HashMap<String, Vec<SidebarItem>>,
+    ) -> anyhow::Result<()> {
+        nav.sort_by(|a, b| a.text.cmp(&b.text));
+        Ok(())
+    }
+}
+```

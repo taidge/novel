@@ -14,7 +14,16 @@ impl Plugin for RedirectsPlugin {
         &[crate::plugin::SiteOutput::Redirects]
     }
 
-    fn on_build_complete(&self, site: &BuiltSiteView) -> Vec<(String, Vec<u8>)> {
+    fn output(&self) -> Option<&dyn crate::plugin::OutputPlugin> {
+        Some(self)
+    }
+}
+
+impl crate::plugin::OutputPlugin for RedirectsPlugin {
+    fn generate_files(
+        &self,
+        site: &BuiltSiteView<'_>,
+    ) -> anyhow::Result<crate::plugin::OutputFiles> {
         let mut files = Vec::new();
         let render = |from: &str, to: &str| {
             let target = if to.starts_with('/') {
@@ -66,7 +75,7 @@ impl Plugin for RedirectsPlugin {
             }
         }
 
-        files
+        Ok(files)
     }
 }
 

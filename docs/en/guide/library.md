@@ -33,12 +33,13 @@ The lightweight model includes `model::content::CollectionConfig` for `_collecti
 
 ### Plugin and renderer changes
 
-- `transform_html(&self, page: &ParsedPage) -> Option<String>` sees parsed source content. Read `page.content_html` and return `Some(html)` to replace it. Returning `None` keeps the current HTML.
-- `generate_pages(&self, input: &PageInputs<'_>) -> Vec<VirtualPage>` runs once per content scope. It receives visible source pages. Return a scope-local route such as `VirtualPage::new("/reference", "Reference", html)`. Novel applies publication rules, builds navigation and checks for route conflicts.
-- `on_page_built(&self, page: &PageData)` receives the final page after the whole site passes validation, including its navigation, translations and version links. Import `ParsedPage`, `PageInputs` and `VirtualPage` from `novel_core::plugin`.
-  Novel matches translations and versions by source key. Virtual pages have no source key and their translation and version lists are empty.
+- `Plugin::on_site` initializes one instance per build. Read its settings from `config.plugins`. To process source content, implement `ContentPlugin` and return `Some(self)` from `Plugin::content`.
+- `on_scope` runs once per version and locale pair. The Markdown hook receives a full input key, including any scope prefix. `transform_html` receives a parsed page and scope. Return `Ok(Some(html))` to replace the body or `Ok(None)` to keep it.
+- `generate_pages` receives visible source pages and `input.scope`. Use `input.scope.source_key(&page.route.relative_path)` to resolve a source key. Return scope-local virtual pages such as `VirtualPage::new("/reference", "Reference", html)`. Virtual pages have no source key.
+- `Plugin::observer` selects a `PageObserver` for validated pages. This callback does not confirm publication. `Plugin::output` selects an `OutputPlugin`. Its `generate_files` returns `Ok(vec![])` when there are no extra files. To stop the build or write, return an error.
+- Hooks return `novel_core::plugin::PluginResult<T>`. Downcast a build or write error to `novel_core::error::NovelError` and match `NovelError::Plugin` to inspect the plugin, stage, optional version, locale and source key, and original cause.
 - Call `.with_standard_plugins()` to use the CLI's output plugins in an embedded build. On the development branch, individual plugins take a factory such as `.plugin(MyPlugin::default)` or `.plugin(|| MyPlugin::new())`. Each build creates fresh instances and keeps them for subsequent writes. Only share external state across builds intentionally, for example for metrics. The 0.8 release takes a plugin instance directly.
-- Pass a `novel_core::template::TemplateRenderer` to `.with_renderer(renderer)` on either builder to select your own backend. Implementations receive `RenderContext<'_>` for regular pages, generated lists and error pages. `template::Paginator` and `template::PageRef` name the pagination types. `Plugin::register_template_helpers` extends the built-in MiniJinja backend.
+- Pass a `novel_core::template::TemplateRenderer` to `.with_renderer(renderer)` on either builder to select your own backend. Implementations receive `RenderContext<'_>` for regular pages, generated lists and error pages. `template::Paginator` and `template::PageRef` name the pagination types. `template::MiniJinjaHook::register` extends the built-in MiniJinja backend.
 
 ## Quick Start
 
@@ -246,3 +247,32 @@ site.write_to("dist")?;
 let html = site.render_page(page)?;
 ```
 :::
+
+## Editing navigation in place
+
+On the development branch, implement `NavigationHook` and return `Some(self)` from `Plugin::navigation`. Novel passes both mutable trees to each registered hook in order, once per scope, before adding URL prefixes. `NavigationInputs` provides read-only access to the pages, configuration and project root. Register this example with `.plugin(|| Alphabetical)`.
+
+```rust
+use std::collections::HashMap;
+use novel_core::model::navigation::{NavItem, SidebarItem};
+use novel_core::plugin::{NavigationHook, NavigationInputs, Plugin};
+
+struct Alphabetical;
+
+impl Plugin for Alphabetical {
+    fn name(&self) -> &str { "alphabetical" }
+    fn navigation(&self) -> Option<&dyn NavigationHook> { Some(self) }
+}
+
+impl NavigationHook for Alphabetical {
+    fn transform(
+        &self,
+        _input: &NavigationInputs<'_>,
+        nav: &mut Vec<NavItem>,
+        _sidebar: &mut HashMap<String, Vec<SidebarItem>>,
+    ) -> anyhow::Result<()> {
+        nav.sort_by(|a, b| a.text.cmp(&b.text));
+        Ok(())
+    }
+}
+```

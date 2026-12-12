@@ -6,7 +6,9 @@ mod glossary {
     use std::sync::{Arc, Mutex};
 
     use novel_core::model::page::PageData;
-    use novel_core::plugin::{PageInputs, Plugin, VirtualPage};
+    use novel_core::plugin::{
+        ContentPlugin, PageInputs, PageObserver, Plugin, PluginResult, VirtualPage,
+    };
 
     #[derive(Default, Clone)]
     pub struct Glossary(pub Arc<Mutex<Vec<String>>>);
@@ -15,17 +17,26 @@ mod glossary {
         fn name(&self) -> &str {
             "glossary"
         }
-
-        fn generate_pages(&self, input: &PageInputs<'_>) -> Vec<VirtualPage> {
-            let html = format!("<p>Source page count: {}.</p>", input.pages.len());
-            vec![VirtualPage::new("/glossary", "Glossary", html)]
+        fn content(&self) -> Option<&dyn ContentPlugin> {
+            Some(self)
         }
-
-        fn on_page_built(&self, page: &PageData) {
+        fn observer(&self) -> Option<&dyn PageObserver> {
+            Some(self)
+        }
+    }
+    impl ContentPlugin for Glossary {
+        fn generate_pages(&self, input: &PageInputs<'_>) -> PluginResult<Vec<VirtualPage>> {
+            let html = format!("<p>Source page count: {}.</p>", input.pages.len());
+            Ok(vec![VirtualPage::new("/glossary", "Glossary", html)])
+        }
+    }
+    impl PageObserver for Glossary {
+        fn on_page_built(&self, page: &PageData) -> PluginResult<()> {
             if page.route.route_path == "/glossary" {
                 assert!(page.route.absolute_path.is_none());
                 self.0.lock().unwrap().push(page.route.route_path.clone());
             }
+            Ok(())
         }
     }
 }

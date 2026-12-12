@@ -218,7 +218,7 @@ impl<S: Input + 'static> Novel for SiteBuilder<S> {
 
     fn build(&mut self) -> Result<BuiltSite> {
         let mut config = self.config.clone();
-        let active_plugins = self.plugins.prepare_build(&mut config);
+        let active_plugins = self.plugins.prepare_build(&mut config)?;
 
         config.docs_dir.clone_from(&self.source_dir);
         let source = &self.source;
@@ -246,7 +246,7 @@ impl<S: Input + 'static> Novel for SiteBuilder<S> {
             let physical = docs_root.map(|root| root.join(&scope.root));
             let mut br = build_pages(
                 &scoped,
-                &scope.config,
+                &scope,
                 self.project_root.as_deref(),
                 physical.as_deref(),
                 &active_plugins,
@@ -447,7 +447,7 @@ impl BuiltSite {
         let site = self.validate()?;
         for page in &site.pages {
             for plugin in &site.plugins {
-                plugin.on_page_built(page);
+                crate::plugin::notify_page(plugin.as_ref(), page, &site.scopes)?;
             }
         }
         Ok(site)
@@ -733,10 +733,10 @@ impl BuiltSite {
         let html_404 = self.render_404()?;
         util::write_output(&output_dir.join("404.html"), html_404, "404 page")?;
 
-        // Run plugin on_build_complete hooks
+        // Generate plugin output files
         let view = self.as_view();
         for plugin in &self.plugins {
-            let files = plugin.on_build_complete(&view);
+            let files = crate::plugin::output_files(plugin.as_ref(), &view)?;
             for (rel_path, contents) in files {
                 let dest = util::safe_join_relative(output_dir, Path::new(&rel_path))?;
                 if let Some(parent) = dest.parent() {

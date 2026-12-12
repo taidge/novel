@@ -476,6 +476,11 @@ fn markdown_url(config: &SiteConfig, page: &PageData) -> Option<String> {
     }
 }
 
+/// Helpers specific to the bundled renderer. Custom renderers own their backends.
+pub trait MiniJinjaHook: Send + Sync {
+    fn register(&self, env: &mut minijinja::Environment<'static>) -> anyhow::Result<()>;
+}
+
 #[cfg(test)]
 mod tests {
     use std::fs;
