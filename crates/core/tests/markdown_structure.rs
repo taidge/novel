@@ -29,6 +29,20 @@ fn fragments_resolve_to_unique_final_ids_and_root_must_exist() {
 }
 
 #[test]
+fn strict_links_accept_template_anchors_on_this_and_other_pages() {
+    let root = tempfile::tempdir().unwrap();
+    std::fs::write(
+        root.path().join("index.md"),
+        "[Here](#main-content) [There](guide.md#main-content)",
+    )
+    .unwrap();
+    std::fs::write(root.path().join("guide.md"), "# Guide").unwrap();
+    let mut builder = DirNovel::new(root.path());
+    builder.config_mut().markdown.check_dead_links = true;
+    assert!(builder.build().unwrap().dead_links().is_empty());
+}
+
+#[test]
 fn missing_embeds_fail_the_build() {
     let temp = tempfile::tempdir().unwrap();
     std::fs::write(
