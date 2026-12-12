@@ -5,6 +5,8 @@ description: 使用 novel.toml 配置 Novel,并理解控制站点行为的主要
 
 # 配置
 
+站点配置、集合配置和页面前言中的未知字段会导致构建失败。插件选项放在 `[plugins.<name>]` 中，自定义页面字段放在前言的 `extra` 下。`sass.entries` 的每一项都必须包含两个非空路径，依次为输入和输出。启用 Sass 或图片处理需要在本地文件系统项目中使用对应的 Cargo 特性。
+
 Novel 通过位于项目根目录的 `novel.toml` 文件进行配置。所有字段均为可选,且都有合理的默认值。
 
 ## 基础选项
@@ -169,7 +171,6 @@ load_paths = ["assets/scss"]
 # 图片缩放(需要 `images` cargo feature)
 [images]
 sizes   = [400, 800, 1600]
-quality = 82
 ```
 
 ## 国际化(i18n)

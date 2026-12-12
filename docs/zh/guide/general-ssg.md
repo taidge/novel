@@ -197,7 +197,7 @@ MiniJinja 引擎注册了两个全局函数:
 ```jinja
 <link rel="stylesheet" href="{{ asset_url('assets/extra.css') }}">
 
-<img src="/_resized/cover-800.jpg"
+<img src="{{ asset_url('cover.jpg') }}"
      srcset="{{ image_set('cover.jpg', [400, 800, 1600]) }}"
      sizes="(max-width: 600px) 400px, 800px"
      loading="lazy">
@@ -235,8 +235,9 @@ cargo install --path crates/cli --features novel-core/images
 ```toml
 [images]
 sizes   = [400, 800, 1600]
-quality = 82
 ```
+
+`image_set` 只列出 `images.sizes` 中已配置且小于原图宽度的请求尺寸。宽度必须为正数。建议将 `src` 指向原图，这样没有生成缩略图时仍能正常显示。请删除旧配置中的 `quality`，图片质量由编码器的默认设置决定。
 
 输出位于 `dist/_resized/<path>/<stem>-<width>.<ext>`,与 `image_set()` 模板辅助函数配对使用。
 
