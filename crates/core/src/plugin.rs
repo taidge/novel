@@ -33,7 +33,24 @@ impl PluginRegistry {
     }
 }
 
-/// Borrowed site data for navigation and output hooks. Navigation hooks run per scope.
+/// Visible pages and configuration for a single scope, before URL prefixing.
+pub struct NavigationInputs<'a> {
+    pub pages: &'a [PageData],
+    pub config: &'a SiteConfig,
+    pub project_root: Option<&'a Path>,
+}
+
+/// Edit both trees in place. Hooks run in registration order and see earlier edits.
+pub trait NavigationHook: Send + Sync {
+    fn transform(
+        &self,
+        input: &NavigationInputs<'_>,
+        nav: &mut Vec<NavItem>,
+        sidebar: &mut HashMap<String, Vec<SidebarItem>>,
+    ) -> anyhow::Result<()>;
+}
+
+/// Borrowed site data for output hooks.
 pub struct BuiltSiteView<'a> {
     pub has_redirects: bool,
     pub config: &'a SiteConfig,
@@ -109,18 +126,9 @@ pub trait Plugin: Send + Sync {
     /// Navigation, translations and version links have been resolved at this point.
     fn on_page_built(&self, _page: &PageData) {}
 
-    /// Transform the navigation items after they are generated.
-    fn transform_nav(&self, nav: Vec<NavItem>, _site: &BuiltSiteView) -> Vec<NavItem> {
-        nav
-    }
-
-    /// Transform the sidebar after it is generated.
-    fn transform_sidebar(
-        &self,
-        sidebar: HashMap<String, Vec<SidebarItem>>,
-        _site: &BuiltSiteView,
-    ) -> HashMap<String, Vec<SidebarItem>> {
-        sidebar
+    /// Return `Some(self)` to opt into scope-local navigation edits.
+    fn navigation(&self) -> Option<&dyn NavigationHook> {
+        None
     }
 
     /// Supply extra content pages for the current scope before navigation is derived.

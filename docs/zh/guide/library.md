@@ -241,3 +241,32 @@ site.write_to("dist")?;
 let html = site.render_page(page)?;
 ```
 :::
+
+## 原地修改导航
+
+在开发分支上，实现 `NavigationHook` 并让 `Plugin::navigation` 返回 `Some(self)`。每个作用域在添加 URL 前缀前，按注册顺序将导航和侧栏的可变引用一起传给各钩子。通过 `NavigationInputs` 可以只读方式访问页面、配置和项目根目录。以下示例通过 `.plugin(|| Alphabetical)` 注册。
+
+```rust
+use std::collections::HashMap;
+use novel_core::model::navigation::{NavItem, SidebarItem};
+use novel_core::plugin::{NavigationHook, NavigationInputs, Plugin};
+
+struct Alphabetical;
+
+impl Plugin for Alphabetical {
+    fn name(&self) -> &str { "alphabetical" }
+    fn navigation(&self) -> Option<&dyn NavigationHook> { Some(self) }
+}
+
+impl NavigationHook for Alphabetical {
+    fn transform(
+        &self,
+        _input: &NavigationInputs<'_>,
+        nav: &mut Vec<NavItem>,
+        _sidebar: &mut HashMap<String, Vec<SidebarItem>>,
+    ) -> anyhow::Result<()> {
+        nav.sort_by(|a, b| a.text.cmp(&b.text));
+        Ok(())
+    }
+}
+```
