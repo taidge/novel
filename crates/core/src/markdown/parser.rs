@@ -10,7 +10,7 @@ use regex::Regex;
 use slug::slugify;
 
 use super::container::preprocess_containers;
-use super::file_embed::{parse_file_embed, read_embedded_file};
+use super::file_embed::{parse_file_embed, read_embedded_input};
 use super::highlight::highlight_code;
 use crate::frontmatter::validate_frontmatter;
 use crate::model::content::FrontMatter;
@@ -149,6 +149,7 @@ impl MarkdownProcessor {
         }
 
         let parser = Parser::new_ext(&processed, options);
+        let mut embedded_files = Vec::new();
         let source_file_path = if file_path.is_absolute() {
             file_path.to_path_buf()
         } else if let Some(ref source_root) = self.source_root {
@@ -269,7 +270,10 @@ impl MarkdownProcessor {
                         if let Some(ref project_root) = self.project_root
                             && let Some(embed) = parse_file_embed(&code_info)
                         {
-                            code_content = read_embedded_file(&embed, file_dir, project_root)?;
+                            let (path, contents) =
+                                read_embedded_input(&embed, file_dir, project_root)?;
+                            embedded_files.push(path);
+                            code_content = contents;
                         }
 
                         // Parse title from info string
@@ -391,6 +395,7 @@ impl MarkdownProcessor {
 
         Ok(ParsedPage {
             markdown_source: None,
+            embedded_files,
             route,
             title,
             description,

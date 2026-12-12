@@ -19,6 +19,7 @@ use crate::util::safe_join_relative;
 
 /// Internal build result
 pub(crate) struct BuildResult {
+    pub embedded_files: Vec<std::path::PathBuf>,
     pub pages: Vec<PageData>,
     pub list_pages: Vec<ListPage>,
     pub terms_pages: Vec<TermsPage>,
@@ -214,6 +215,10 @@ pub(crate) fn build_pages(
         }
     }
     pages.extend(virtual_pages);
+    let embedded_files = pages
+        .iter_mut()
+        .flat_map(|page| std::mem::take(&mut page.embedded_files))
+        .collect();
     let mut pages: Vec<_> = pages
         .into_iter()
         .map(|page| {
@@ -272,6 +277,7 @@ pub(crate) fn build_pages(
     let (list_pages, terms_pages) = generated_pages(config, &pages, &collections);
 
     Ok(BuildResult {
+        embedded_files,
         pages,
         list_pages,
         terms_pages,

@@ -79,6 +79,7 @@ impl TypstProcessor {
 
         Ok(ParsedPage {
             markdown_source: None,
+            embedded_files: Vec::new(),
             route,
             title,
             description,

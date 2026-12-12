@@ -14,6 +14,7 @@ pub struct ParsedPage {
     pub toc: Vec<TocItem>,
     pub frontmatter: FrontMatter,
     pub summary_html: Option<String>,
+    pub(crate) embedded_files: Vec<std::path::PathBuf>,
     pub(crate) markdown_source: Option<std::sync::Arc<str>>,
 }
 
@@ -110,6 +111,7 @@ impl VirtualPage {
             },
             content_html: self.content_html,
             markdown_source: None,
+            embedded_files: Vec::new(),
             toc: self.toc,
             frontmatter: self.frontmatter,
             summary_html: self.summary_html,
