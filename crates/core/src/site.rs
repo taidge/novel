@@ -884,6 +884,10 @@ window.location.replace(match ? match[1] : {default_locale_json});
 
         // Static assets from docs source
         self.copy_static_assets(output_dir)?;
+        if self.engine.has_manifest(&self.config) {
+            let worker = plugins::pwa::generate_service_worker(&view, output_dir)?;
+            util::write_output(&output_dir.join("service-worker.js"), worker, "pwa")?;
+        }
 
         // Build summary: walk dist/, count + size everything, print, persist.
         // Failures here are non-fatal — the build itself already succeeded.

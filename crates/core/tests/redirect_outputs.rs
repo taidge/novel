@@ -49,3 +49,29 @@ fn overwritten_bodies_are_absent_from_default_derived_outputs() {
         );
     }
 }
+
+#[test]
+fn offline_revision_follows_rendered_bytes_and_static_assets() {
+    let root = tempfile::tempdir().unwrap();
+    let docs = root.path().join("docs");
+    fs::create_dir(&docs).unwrap();
+    fs::write(docs.join("index.md"), "# Home").unwrap();
+    let mut builder = DirNovel::new(&docs).with_standard_plugins();
+    builder.config_mut().pwa.enabled = true;
+    builder.config_mut().theme.footer = Some("before".into());
+    let out = root.path().join("dist");
+    let read = || fs::read_to_string(out.join("service-worker.js")).unwrap();
+    let site = builder.build().unwrap();
+    site.write_to(&out).unwrap();
+    let before = read();
+    assert!(before.contains("search-index.json"));
+    site.write_to(&out).unwrap();
+    assert_eq!(before, read());
+    builder.config_mut().theme.footer = Some("after".into());
+    builder.build().unwrap().write_to(&out).unwrap();
+    let after = read();
+    assert_ne!(before, after);
+    fs::write(docs.join("banner.svg"), "<svg/>").unwrap();
+    builder.build().unwrap().write_to(&out).unwrap();
+    assert_ne!(after, read());
+}
