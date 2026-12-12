@@ -184,12 +184,7 @@ fn redirects_can_replace_pages_but_other_outputs_cannot_overwrite_one_another() 
     for path in ["assets/main.js", "robots.txt"] {
         let input = format!("docs/{path}");
         write(root, &input, "unintended override");
-        let error = builder
-            .build()
-            .unwrap()
-            .write_to(&output)
-            .unwrap_err()
-            .to_string();
+        let error = builder.build().err().unwrap().to_string();
         assert!(error.contains("Conflicting output"), "{error}");
         assert_ne!(
             fs::read_to_string(output.join(path)).unwrap(),

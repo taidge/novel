@@ -1,36 +1,5 @@
-use std::path::Path;
-
 impl super::BuiltSite {
     pub(super) fn validate(self) -> anyhow::Result<Self> {
-        let mut owners = std::collections::HashMap::new();
-        for page in self.routes() {
-            let route = page.route_path();
-            let owner = match page {
-                super::SitePage::Content(p) if !p.route.relative_path.is_empty() => {
-                    &p.route.relative_path
-                }
-                _ => page.title(),
-            };
-            let output = crate::builder::route_to_file_path(Path::new(""), route)?;
-            if let Some(previous) = owners.insert(output.clone(), owner) {
-                anyhow::bail!(
-                    "Conflicting output {} for '{}' and '{}'",
-                    output.display(),
-                    previous,
-                    owner
-                );
-            }
-        }
-        for crate::assets::StaticAsset {
-            file_path: file,
-            route,
-            ..
-        } in &self.static_assets
-        {
-            if let Some(owner) = owners.insert(Path::new(route).to_path_buf(), file) {
-                anyhow::bail!("Conflicting output {route} for '{owner}' and static asset '{file}'");
-            }
-        }
         if self.config.markdown.check_dead_links {
             let missing = self.dead_links();
             if !missing.is_empty() {
@@ -48,25 +17,6 @@ impl super::BuiltSite {
     /// published routes, including generated collections, taxonomies and assets.
     pub fn dead_links(&self) -> Vec<String> {
         use std::collections::{BTreeSet, HashSet};
-        let mut routes: HashSet<String> = self
-            .routes()
-            .map(super::SitePage::route_path)
-            .map(|route| route.trim_end_matches('/').to_string())
-            .collect();
-        if self.has_redirects {
-            routes.extend(
-                self.config
-                    .redirects
-                    .keys()
-                    .chain(self.pages.iter().flat_map(|p| &p.frontmatter.aliases))
-                    .map(|alias| alias.trim_end_matches('/').to_string()),
-            );
-        }
-        let assets: HashSet<String> = self
-            .static_assets
-            .iter()
-            .map(|asset| format!("/{}", asset.route))
-            .collect();
         let base = crate::util::join_base_path(&self.config.base, "/");
         let base = base.trim_end_matches('/');
         let mut missing = BTreeSet::new();
@@ -126,10 +76,7 @@ impl super::BuiltSite {
                 }
                 return;
             }
-            if ((local.is_empty() || local == "/") && self.config.i18n.is_some())
-                || routes.contains(local.trim_end_matches('/'))
-                || assets.contains(local)
-            {
+            if self.plan.contains_url_path(local) {
                 return;
             }
             missing.insert(format!("{owner} -> {reference}"));

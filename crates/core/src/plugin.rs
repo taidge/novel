@@ -59,6 +59,7 @@ pub enum PluginStage {
     Template,
     PageBuilt,
     Output,
+    Manifest,
 }
 
 pub(crate) fn invoke<T>(
@@ -201,6 +202,16 @@ pub type OutputFiles = Vec<(String, Vec<u8>)>;
 
 /// Provide relative output paths and bytes. Return an empty collection to skip output.
 pub trait OutputPlugin: Send + Sync {
+    /// Check all final owners before any template is rendered.
+    fn validate_manifest(&self, _plan: &crate::PublicationPlan) -> anyhow::Result<()> {
+        Ok(())
+    }
+
+    /// Infallible notification after the generation has been installed.
+    /// Never called by `check_output` or when a generation fails.
+    fn on_published(&self, _plan: &crate::PublicationPlan, _dir: &Path) {}
+
+    /// Produce bytes once per build, before page observers run.
     fn generate_files(&self, site: &BuiltSiteView<'_>) -> anyhow::Result<OutputFiles>;
 }
 

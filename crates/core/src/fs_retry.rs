@@ -8,7 +8,7 @@ use std::time::Duration;
 use anyhow::{Context, Result, ensure};
 
 const OWNER: &[u8] = b"Novel output transaction v1\n";
-const OUTPUT_MARKER: &str = ".novel-output";
+pub(crate) const OUTPUT_MARKER: &str = ".novel-output";
 
 // Keep local paths out of published files. This identifies an accidental
 // destination mismatch, not an authentication boundary.
