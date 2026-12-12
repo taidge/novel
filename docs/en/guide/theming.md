@@ -234,7 +234,7 @@ Two helpers are registered on every render:
        sizes="(max-width: 600px) 100vw, 50vw">
   ```
 
-MiniJinja plugins can register additional helpers — see the `Plugin::register_template_helpers` hook in the [library guide](./library.md).
+MiniJinja plugins can register additional helpers — see the `template::MiniJinjaHook::register` hook in the [library guide](./library.md).
 
 ## 5. Theme packs (reusable themes)
 
