@@ -20,7 +20,7 @@ use crate::scope::{
     populate_version_links, rewrite_base_links_in_html, version_route_prefix,
 };
 use crate::search::generate_search_index;
-use crate::source::{DirSource, DocsSource, EmbedSource};
+use crate::source::{DirSource, DocsSource, EmbedSource, Input};
 use crate::template::{TemplateEngine, TemplateRenderer};
 use crate::{assets, build_summary, fs_retry, git_dates, plugins, routing, scope, util};
 
@@ -77,10 +77,15 @@ pub trait Novel {
 /// }
 /// # Ok::<(), anyhow::Error>(())
 /// ```
-pub struct DirNovel {
+pub type DirNovel = SiteBuilder<DirSource>;
+
+/// A builder shares one pipeline for disk and embedded documentation.
+pub struct SiteBuilder<S> {
+    source: Arc<S>,
+    source_dir: String,
     renderer: Option<Arc<dyn TemplateRenderer>>,
     config: SiteConfig,
-    project_root: PathBuf,
+    project_root: Option<PathBuf>,
     plugins: PluginRegistry,
 }
 
@@ -90,35 +95,41 @@ impl DirNovel {
     /// `docs_dir` is the directory containing `.md` files.
     /// The project root is set to its parent (or `.` if it has none).
     pub fn new(docs_dir: impl AsRef<Path>) -> Self {
-        let docs_dir = docs_dir.as_ref();
+        let path = docs_dir.as_ref();
+        let absolute = std::path::absolute(path).unwrap_or_else(|_| path.to_owned());
+        let docs_dir = absolute.as_path();
         let project_root = docs_dir.parent().unwrap_or(Path::new(".")).to_path_buf();
         let root_rel = docs_dir
             .file_name()
             .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_else(|| "docs".to_string());
+            .unwrap_or_default();
 
         let config = SiteConfig {
             docs_dir: root_rel,
             ..SiteConfig::default()
         };
-        Self {
-            config,
-            project_root,
-            plugins: PluginRegistry::default(),
-            renderer: None,
-        }
+        Self::from_source(DirSource(docs_dir.to_owned()), Some(project_root), config)
     }
 
     /// Load from a project root that contains `novel.toml`.
     pub fn load(project_root: impl AsRef<Path>) -> Result<Self> {
         let project_root = project_root.as_ref().to_path_buf();
         let config = SiteConfig::load(&project_root)?;
-        Ok(Self {
+        let source = DirSource(crate::project::docs_root(&config, &project_root)?);
+        Ok(Self::from_source(source, Some(project_root), config))
+    }
+}
+
+impl<S> SiteBuilder<S> {
+    fn from_source(source: S, project_root: Option<PathBuf>, config: SiteConfig) -> Self {
+        Self {
+            source: Arc::new(source),
+            source_dir: config.docs_dir.clone(),
             config,
             project_root,
             plugins: PluginRegistry::default(),
             renderer: None,
-        })
+        }
     }
 
     // -- builder setters ----------------------------------------------------
@@ -165,8 +176,9 @@ impl DirNovel {
         self
     }
 
-    /// Replace the entire site config.
-    pub fn config(mut self, config: SiteConfig) -> Self {
+    /// Replace settings without changing the input selected at construction.
+    pub fn config(mut self, mut config: SiteConfig) -> Self {
+        config.docs_dir.clone_from(&self.source_dir);
         self.config = config;
         self
     }
@@ -174,12 +186,6 @@ impl DirNovel {
     /// Mutable access to the site config (for in-place tweaks before build).
     pub fn config_mut(&mut self) -> &mut SiteConfig {
         &mut self.config
-    }
-
-    /// Override the project root (affects file-embed resolution etc.).
-    pub fn project_root(mut self, root: impl AsRef<Path>) -> Self {
-        self.project_root = root.as_ref().to_path_buf();
-        self
     }
 
     /// Append the same output plugins, in the same order, as the standalone CLI.
@@ -204,7 +210,7 @@ impl DirNovel {
     }
 }
 
-impl Novel for DirNovel {
+impl<S: Input + 'static> Novel for SiteBuilder<S> {
     fn current_config(&self) -> &SiteConfig {
         &self.config
     }
@@ -215,20 +221,18 @@ impl Novel for DirNovel {
         registry.prepare_build(&mut config);
         let active_plugins = &registry.items;
 
-        let docs_root = crate::project::docs_root(&config, &self.project_root)?;
-        if !docs_root.exists() {
-            anyhow::bail!(
-                "Docs root directory does not exist: {}",
-                docs_root.display()
-            );
-        }
-
-        let git_dates = git_dates::GitDates::load(&docs_root, config.theme.show_git_updated_at);
+        config.docs_dir.clone_from(&self.source_dir);
+        let source = self.source.as_ref();
+        let docs_root = source.root();
+        let mut files = source.list_files()?;
+        files.sort_unstable();
+        let git_dates =
+            docs_root.map(|root| git_dates::GitDates::load(root, config.theme.show_git_updated_at));
         let mut all_pages = Vec::new();
         let mut merged_nav = Vec::new();
         let mut merged_sidebar = HashMap::new();
 
-        let scopes = scope::build_scopes(&config, &docs_root)?;
+        let scopes = scope::build_scopes(&config, Path::new(""))?;
         let known_prefixes: Vec<String> = scopes
             .iter()
             .map(|s| s.prefix.clone())
@@ -238,26 +242,25 @@ impl Novel for DirNovel {
         let mut list_pages = Vec::new();
         let mut terms_pages = Vec::new();
         for scope in scopes {
-            if !scope.root.is_dir() {
-                tracing::warn!("Docs directory does not exist: {}", scope.root.display());
-                continue;
-            }
-            let source = DirSource::new(scope.root.clone());
+            let scoped = DocsSource::new(source, &scope.root, &files)?;
+            let physical = docs_root.map(|root| root.join(&scope.root));
             let mut br = build_pages(
-                &source,
+                &scoped,
                 &scope.config,
-                Some(&self.project_root),
-                Some(&scope.root),
+                self.project_root.as_deref(),
+                physical.as_deref(),
                 active_plugins,
             )?;
-            git_dates.apply(&scope.root, &mut br.pages);
+            if let (Some(dates), Some(root)) = (&git_dates, &physical) {
+                dates.apply(root, &mut br.pages);
+            }
             apply_scope(&mut br, &scope, &known_prefixes);
             if scope.default || render_scopes.is_empty() {
                 merged_nav = br.nav.clone();
             }
             render_scopes.push(RenderScope {
                 prefix: scope.prefix,
-                source_dir: scope.root.strip_prefix(&docs_root)?.to_path_buf(),
+                source_dir: scope.root,
                 config: scope.config,
                 nav: br.nav,
             });
@@ -267,10 +270,9 @@ impl Novel for DirNovel {
             merged_sidebar.extend(br.sidebar);
         }
         render_scopes.sort_by_key(|scope| std::cmp::Reverse(scope.prefix.len()));
-        let source = DirSource::new(docs_root.clone());
 
         let engine = TemplateEngine::for_build(
-            Some(&self.project_root),
+            self.project_root.as_deref(),
             active_plugins,
             &config,
             self.renderer.clone(),
@@ -292,15 +294,15 @@ impl Novel for DirNovel {
 
         BuiltSite {
             config,
-            project_root: Some(self.project_root.clone()),
+            project_root: self.project_root.clone(),
             pages: all_pages,
             nav: merged_nav,
             sidebar: merged_sidebar,
             sidebar_keys,
             engine,
-            static_assets: routing::static_asset_routes(&source, &render_scopes),
+            static_assets: routing::static_asset_routes(files, &render_scopes),
             scopes: render_scopes,
-            source: Box::new(source),
+            source: self.source.clone(),
             plugins: self.plugins.clone(),
             plugin_count,
             has_redirects,
@@ -331,146 +333,17 @@ impl Novel for DirNovel {
 ///     .title("My Embedded Docs")
 ///     .build()?;
 /// ```
-pub struct EmbedNovel<E: Embed> {
-    renderer: Option<Arc<dyn TemplateRenderer>>,
-    config: SiteConfig,
-    plugins: PluginRegistry,
-    _marker: PhantomData<E>,
-}
+pub type EmbedNovel<E> = SiteBuilder<EmbedSource<E>>;
 
 impl<E: Embed + Send + Sync + 'static> EmbedNovel<E> {
     pub fn new() -> Self {
-        Self {
-            config: SiteConfig::default(),
-            plugins: PluginRegistry::default(),
-            renderer: None,
-            _marker: PhantomData,
-        }
-    }
-
-    // -- builder setters ----------------------------------------------------
-
-    pub fn title(mut self, title: impl Into<String>) -> Self {
-        self.config.title = title.into();
-        self
-    }
-
-    pub fn description(mut self, desc: impl Into<String>) -> Self {
-        self.config.description = desc.into();
-        self
-    }
-
-    pub fn base(mut self, base: impl Into<String>) -> Self {
-        self.config.base = base.into();
-        self
-    }
-
-    pub fn lang(mut self, lang: impl Into<String>) -> Self {
-        self.config.lang = lang.into();
-        self
-    }
-
-    pub fn output_dir(mut self, dir: impl Into<String>) -> Self {
-        self.config.output_dir = dir.into();
-        self
-    }
-
-    pub fn site_url(mut self, url: impl Into<String>) -> Self {
-        self.config.site_url = Some(url.into());
-        self
-    }
-
-    /// Replace the entire theme config.
-    pub fn theme(mut self, theme: crate::config::ThemeConfig) -> Self {
-        self.config.theme = theme;
-        self
-    }
-
-    /// Mutate the theme config in place via a closure.
-    pub fn with_theme(mut self, f: impl FnOnce(&mut crate::config::ThemeConfig)) -> Self {
-        f(&mut self.config.theme);
-        self
-    }
-
-    /// Replace the entire site config.
-    pub fn config(mut self, config: SiteConfig) -> Self {
-        self.config = config;
-        self
-    }
-
-    /// Append the same output plugins, in the same order, as the standalone CLI.
-    pub fn with_standard_plugins(self) -> Self {
-        self.plugins
-            .lock()
-            .items
-            .extend(plugins::standard_plugins());
-        self
-    }
-
-    /// Use this renderer for every build, overriding the configured template engine.
-    pub fn with_renderer(mut self, renderer: impl TemplateRenderer + 'static) -> Self {
-        self.renderer = Some(Arc::new(renderer));
-        self
-    }
-
-    /// Register a plugin.
-    pub fn plugin(self, p: impl Plugin + 'static) -> Self {
-        self.plugins.lock().items.push(Box::new(p));
-        self
+        Self::from_source(EmbedSource(PhantomData), None, SiteConfig::default())
     }
 }
 
 impl<E: Embed + Send + Sync + 'static> Default for EmbedNovel<E> {
     fn default() -> Self {
         Self::new()
-    }
-}
-
-impl<E: Embed + Send + Sync + 'static> Novel for EmbedNovel<E> {
-    fn current_config(&self) -> &SiteConfig {
-        &self.config
-    }
-
-    fn build(&mut self) -> Result<BuiltSite> {
-        let mut config = self.config.clone();
-        let mut registry = self.plugins.lock();
-        registry.prepare_build(&mut config);
-        let active_plugins = &registry.items;
-
-        let source = EmbedSource::<E>::new();
-        let br = build_pages(&source, &config, None, None, active_plugins)?;
-        let engine =
-            TemplateEngine::for_build(None, active_plugins, &config, self.renderer.clone())?;
-
-        let plugin_count = active_plugins.len();
-        let has_redirects = active_plugins
-            .iter()
-            .any(|plugin| plugin.name() == "redirects");
-
-        let pages = br.pages;
-        let list_pages = br.list_pages;
-        let terms_pages = br.terms_pages;
-
-        let sidebar_keys = BuiltSite::build_sidebar_index(&pages, &br.sidebar);
-
-        BuiltSite {
-            config,
-            project_root: None,
-            static_assets: routing::static_asset_routes(&source, &[]),
-            scopes: Vec::new(),
-            pages,
-            nav: br.nav,
-            sidebar: br.sidebar,
-            sidebar_keys,
-            engine,
-            source: Box::new(source),
-            plugins: self.plugins.clone(),
-            plugin_count,
-            has_redirects,
-            list_pages,
-            terms_pages,
-        }
-        .finish_build(active_plugins)
     }
 }
 
@@ -495,7 +368,7 @@ pub struct BuiltSite {
     /// scan over all sidebar keys on every render. (T-PERF-3)
     sidebar_keys: HashMap<String, String>,
     engine: TemplateEngine,
-    source: Box<dyn DocsSource>,
+    source: Arc<dyn Input>,
     static_assets: Vec<(String, String)>,
     plugins: PluginRegistry,
     plugin_count: usize,

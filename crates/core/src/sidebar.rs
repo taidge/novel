@@ -7,7 +7,7 @@ use crate::source::DocsSource;
 
 /// Auto-generate sidebar from directory structure and _meta.json files
 pub fn generate_sidebar(
-    source: &dyn DocsSource,
+    source: &DocsSource<'_>,
     pages: &[PageData],
 ) -> NovelResult<HashMap<String, Vec<SidebarItem>>> {
     let mut sidebar_map: HashMap<String, Vec<SidebarItem>> = HashMap::new();
