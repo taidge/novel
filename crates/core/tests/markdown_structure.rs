@@ -1,0 +1,41 @@
+#![cfg(feature = "engine")]
+
+use novel_core::{DirNovel, Novel};
+
+#[test]
+fn fragments_resolve_to_unique_final_ids_and_root_must_exist() {
+    let temp = tempfile::tempdir().unwrap();
+    let docs = temp.path().join("docs");
+    std::fs::create_dir(&docs).unwrap();
+    std::fs::write(
+        docs.join("a.md"),
+        "## X\n\n## X\n\n## X-2\n\n[bad](#missing) [home](/)",
+    )
+    .unwrap();
+    std::fs::write(docs.join("b.md"), "[ok](a.md#x-2-2) [bad](a.md#absent)").unwrap();
+    let site = DirNovel::new(&docs).build().unwrap();
+    let ids: Vec<_> = site
+        .page("/a")
+        .unwrap()
+        .toc
+        .iter()
+        .map(|item| item.id.as_str())
+        .collect();
+    assert_eq!(ids, ["x", "x-2", "x-2-2"]);
+    assert_eq!(
+        site.dead_links(),
+        ["/a -> #missing", "/a -> /", "/b -> /a#absent"]
+    );
+}
+
+#[test]
+fn missing_embeds_fail_the_build() {
+    let temp = tempfile::tempdir().unwrap();
+    std::fs::write(
+        temp.path().join("index.md"),
+        "~~~rs file=\"missing.rs\"\n~~~",
+    )
+    .unwrap();
+    let error = DirNovel::new(temp.path()).build().err().unwrap();
+    assert!(error.to_string().contains("missing.rs"));
+}

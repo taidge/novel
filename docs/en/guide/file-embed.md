@@ -68,5 +68,5 @@ Here is the Novel configuration file for this documentation site:
 :::
 
 ::: warning
-Make sure the embedded files exist at build time. Missing files will produce a warning and show an error message in the code block.
+Missing source files stop the build. Check the path relative to this page or the project root.
 :::
