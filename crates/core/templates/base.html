@@ -9,7 +9,7 @@
     <meta name="description" content="{% block description %}{{ site.description }}{% endblock %}">
     {% if page and page.frontmatter.noindex %}<meta name="robots" content="noindex, nofollow">{% endif %}
     {% if site.icon %}<link rel="icon" href="{{ route_url(site.icon) }}">{% endif %}
-    {% if site.pwa.enabled %}
+    {% if has_manifest %}
     <link rel="manifest" href="{{ route_url('manifest.webmanifest') }}">
     <meta name="theme-color" content="{{ site.pwa.theme_color }}">
     {% endif %}
@@ -17,8 +17,8 @@
     {% if theme_css_overrides %}<style>:root, [data-theme="light"] { {{ theme_css_overrides | safe }} }</style>{% endif %}
     {% if custom_css_content %}<style>{{ custom_css_content | safe }}</style>{% endif %}
     <script src="{{ asset_url('assets/' ~ (asset_js | default('main.js'))) }}" defer></script>
-    {% if site.site_url %}<link rel="alternate" type="application/atom+xml" title="{{ site.title }}" href="{{ route_url('feed.xml') }}">{% endif %}
-    {% if site.site_url %}<link rel="sitemap" type="application/xml" title="Sitemap" href="{{ route_url('sitemap.xml') }}">{% endif %}
+    {% if has_feed %}<link rel="alternate" type="application/atom+xml" title="{{ site.title }}" href="{{ route_url('feed.xml') }}">{% endif %}
+    {% if has_sitemap %}<link rel="sitemap" type="application/xml" title="Sitemap" href="{{ route_url('sitemap.xml') }}">{% endif %}
     {# hreflang alternate links — emitted when this page has translations
        (i18n mode with the same relative_path in multiple locales). T-UI-4 #}
     {% if page and page.translations %}
@@ -89,6 +89,7 @@
     </div>
     {% endif %}
 
+    {% if not page or page.frontmatter.navbar != false %}
     <nav class="navbar">
         <div class="navbar-inner">
             <button class="sidebar-toggle" onclick="toggleSidebar()" aria-label="{{ ui.menu }}" aria-expanded="false">
@@ -133,6 +134,9 @@
     </nav>
 
     <div class="sidebar-overlay" onclick="toggleSidebar()"></div>
+    {% else %}
+    <style>:root { --navbar-height: 0px; }</style>
+    {% endif %}
 
     <div class="page-container">
         {% block content_before %}{% endblock %}

@@ -59,6 +59,17 @@ pub struct BuiltSiteView<'a> {
     pub project_root: Option<&'a Path>,
 }
 
+/// Outputs that the built-in theme and publication steps can reference.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SiteOutput {
+    Search,
+    Markdown,
+    Manifest,
+    Feed,
+    Sitemap,
+    Redirects,
+}
+
 /// Extension point for Novel's build pipeline.
 ///
 /// Implement this trait to hook into configuration, markdown/HTML transforms,
@@ -66,6 +77,11 @@ pub struct BuiltSiteView<'a> {
 pub trait Plugin: Send + Sync {
     /// Human-readable name (used in error messages, logging, etc.).
     fn name(&self) -> &str;
+
+    /// Declare optional site features supplied by this plugin.
+    fn outputs(&self) -> &'static [SiteOutput] {
+        &[]
+    }
 
     /// Called before the build starts — mutate the site config if needed.
     fn on_config(&self, _config: &mut SiteConfig) {}

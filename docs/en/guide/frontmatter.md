@@ -43,7 +43,7 @@ Control the page layout with `layout`:
 
 ```yaml
 ---
-layout: home   # or doc, custom, 404
+layout: home
 ---
 ```
 
@@ -51,8 +51,8 @@ layout: home   # or doc, custom, 404
 |-------|-------------|
 | `home` | Home page with hero section and features grid |
 | `doc` | Standard documentation page (default) |
-| `custom` | Custom page without sidebar |
-| `404` | Not found page |
+
+Use `page` for a full-width page or `blog` for an article. Override `404.html` in the theme to customize the missing-page response.
 
 ## Layout Control
 

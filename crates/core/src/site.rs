@@ -277,9 +277,11 @@ impl Novel for DirNovel {
         )?;
 
         let plugin_count = active_plugins.len();
-        let has_redirects = active_plugins
-            .iter()
-            .any(|plugin| plugin.name() == "redirects");
+        let has_redirects = active_plugins.iter().any(|plugin| {
+            plugin
+                .outputs()
+                .contains(&crate::plugin::SiteOutput::Redirects)
+        });
 
         // Populate the per-page list of alternate-language versions.
         // Pages are considered translations of each other when they share a
@@ -443,9 +445,11 @@ impl<E: Embed + Send + Sync + 'static> Novel for EmbedNovel<E> {
             TemplateEngine::for_build(None, active_plugins, &config, self.renderer.clone())?;
 
         let plugin_count = active_plugins.len();
-        let has_redirects = active_plugins
-            .iter()
-            .any(|plugin| plugin.name() == "redirects");
+        let has_redirects = active_plugins.iter().any(|plugin| {
+            plugin
+                .outputs()
+                .contains(&crate::plugin::SiteOutput::Redirects)
+        });
 
         let pages = br.pages;
         let list_pages = br.list_pages;

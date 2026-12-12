@@ -14,6 +14,10 @@ impl Plugin for MarkdownMirrorPlugin {
         "markdown_mirror"
     }
 
+    fn outputs(&self) -> &'static [crate::plugin::SiteOutput] {
+        &[crate::plugin::SiteOutput::Markdown]
+    }
+
     fn on_build_complete(&self, site: &BuiltSiteView) -> Vec<(String, Vec<u8>)> {
         if !site.config.markdown_mirror.enabled {
             return vec![];

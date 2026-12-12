@@ -10,7 +10,7 @@ use crate::error::{NovelError, NovelResult};
 use crate::model::navigation::{NavItem, SidebarItem};
 use crate::model::page::{PageData, TocItem};
 pub use crate::pagination::{PageRef, Paginator};
-use crate::plugin::Plugin;
+use crate::plugin::{Plugin, SiteOutput};
 use crate::{CSS_CONTENT, JS_CONTENT};
 
 /// Item shown on a taxonomy overview (`terms.html`).
@@ -108,6 +108,10 @@ pub struct RenderContext<'a> {
     pub toc: &'a [TocItem],
     pub edit_url: Option<String>,
     pub markdown_url: Option<String>,
+    pub has_search: bool,
+    pub has_manifest: bool,
+    pub has_feed: bool,
+    pub has_sitemap: bool,
     pub edit_text: &'a str,
     pub git_updated_text: &'a str,
     pub theme_css_overrides: Option<String>,
@@ -148,6 +152,7 @@ pub trait TemplateRenderer: Send + Sync {
 pub struct TemplateEngine {
     renderer: Arc<dyn TemplateRenderer>,
     project_root: Option<PathBuf>,
+    outputs: Vec<SiteOutput>,
     css_filename: String,
     js_filename: String,
     site_data: serde_json::Value,
@@ -209,6 +214,10 @@ impl TemplateEngine {
         Ok(Self {
             renderer,
             project_root: project_root.map(|p| p.to_path_buf()),
+            outputs: plugins
+                .iter()
+                .flat_map(|p| p.outputs().iter().copied())
+                .collect(),
             css_filename,
             js_filename,
             site_data,
@@ -257,6 +266,12 @@ impl TemplateEngine {
             toc: &[],
             edit_url: None,
             markdown_url: None,
+            has_search: self.outputs.contains(&SiteOutput::Search),
+            has_manifest: config.pwa.enabled && self.outputs.contains(&SiteOutput::Manifest),
+            has_feed: config.site_url.as_ref().is_some_and(|s| !s.is_empty())
+                && self.outputs.contains(&SiteOutput::Feed),
+            has_sitemap: config.site_url.as_ref().is_some_and(|s| !s.is_empty())
+                && self.outputs.contains(&SiteOutput::Sitemap),
             edit_text: config.theme.edit_text.as_deref().unwrap_or(ui.edit),
             git_updated_text: config
                 .theme
@@ -345,7 +360,11 @@ impl TemplateEngine {
                 page.route.relative_path
             ));
         }
-        ctx.markdown_url = markdown_url(config, page);
+        ctx.markdown_url = self
+            .outputs
+            .contains(&SiteOutput::Markdown)
+            .then(|| markdown_url(config, page))
+            .flatten();
         self.renderer.render("doc.html", &ctx)
     }
 
@@ -357,7 +376,11 @@ impl TemplateEngine {
     ) -> NovelResult<String> {
         let mut ctx = self.base_context(config, nav);
         ctx.page = Some(page);
-        ctx.markdown_url = markdown_url(config, page);
+        ctx.markdown_url = self
+            .outputs
+            .contains(&SiteOutput::Markdown)
+            .then(|| markdown_url(config, page))
+            .flatten();
         self.renderer.render("home.html", &ctx)
     }
 
@@ -369,7 +392,11 @@ impl TemplateEngine {
     ) -> NovelResult<String> {
         let mut ctx = self.base_context(config, nav);
         ctx.page = Some(page);
-        ctx.markdown_url = markdown_url(config, page);
+        ctx.markdown_url = self
+            .outputs
+            .contains(&SiteOutput::Markdown)
+            .then(|| markdown_url(config, page))
+            .flatten();
         self.renderer.render("page.html", &ctx)
     }
 
@@ -381,7 +408,11 @@ impl TemplateEngine {
     ) -> NovelResult<String> {
         let mut ctx = self.base_context(config, nav);
         ctx.page = Some(page);
-        ctx.markdown_url = markdown_url(config, page);
+        ctx.markdown_url = self
+            .outputs
+            .contains(&SiteOutput::Markdown)
+            .then(|| markdown_url(config, page))
+            .flatten();
         self.renderer.render("blog.html", &ctx)
     }
 

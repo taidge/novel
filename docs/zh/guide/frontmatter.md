@@ -43,7 +43,7 @@ description: 本页面的简短描述
 
 ```yaml
 ---
-layout: home   # 或 doc、custom、404
+layout: home
 ---
 ```
 
@@ -51,8 +51,8 @@ layout: home   # 或 doc、custom、404
 |-------|-------------|
 | `home` | 带 hero 与 features 网格的首页 |
 | `doc` | 标准文档页(默认) |
-| `custom` | 自定义页面,无侧边栏 |
-| `404` | 未找到页面 |
+
+全宽页面使用 `page`，文章使用 `blog`。如要自定义未找到页面，请覆盖主题中的 `404.html`。
 
 ## 布局控制
 
