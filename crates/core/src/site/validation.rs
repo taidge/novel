@@ -83,7 +83,16 @@ impl super::BuiltSite {
         let mut anchors: std::collections::HashMap<_, _> = self
             .pages
             .iter()
-            .map(|page| (page.route.route_path.trim_end_matches('/'), (page, None)))
+            .map(|page| {
+                let content_ids = ID
+                    .captures_iter(&page.content_html)
+                    .map(|caps| caps.get(1).unwrap().as_str())
+                    .collect::<HashSet<_>>();
+                (
+                    page.route.route_path.trim_end_matches('/'),
+                    (page, content_ids, None),
+                )
+            })
             .collect();
         static ID: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
             regex::Regex::new(r#"(?i)\sid\s*=\s*["']([^"']+)["']"#).unwrap()
@@ -107,15 +116,19 @@ impl super::BuiltSite {
             };
             if let Some((_, fragment)) = reference.split_once('#')
                 && !fragment.is_empty()
-                && let Some((page, cached)) = anchors.get_mut(local.trim_end_matches('/'))
+                && let Some((page, content_ids, cached)) =
+                    anchors.get_mut(local.trim_end_matches('/'))
             {
+                let decoded = percent_encoding::percent_decode_str(fragment).decode_utf8_lossy();
+                if content_ids.contains(decoded.as_ref()) {
+                    return;
+                }
                 let ids = cached.get_or_insert_with(|| {
                     let html = self.render_page(page);
                     ID.captures_iter(html.as_deref().unwrap_or(&page.content_html))
                         .map(|caps| caps[1].to_owned())
                         .collect::<HashSet<_>>()
                 });
-                let decoded = percent_encoding::percent_decode_str(fragment).decode_utf8_lossy();
                 if !ids.contains(decoded.as_ref()) {
                     missing.insert(format!("{owner} -> {reference}"));
                 }
