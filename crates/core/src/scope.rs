@@ -379,8 +379,7 @@ pub(crate) fn apply_scope(
     }
     for list in &mut result.list_pages {
         let paginator = &mut list.paginator;
-        list.route_path = prefix_route(prefix, &list.route_path);
-        paginator.route_path.clone_from(&list.route_path);
+        paginator.route_path = prefix_route(prefix, &paginator.route_path);
         paginator.base_route = prefix_route(prefix, &paginator.base_route);
         for url in [&mut paginator.prev_url, &mut paginator.next_url]
             .into_iter()

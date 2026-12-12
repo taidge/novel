@@ -3,20 +3,14 @@ use std::path::Path;
 impl super::BuiltSite {
     pub(super) fn validate(self) -> anyhow::Result<Self> {
         let mut owners = std::collections::HashMap::new();
-        for (route, owner) in self
-            .pages
-            .iter()
-            .map(|p| {
-                let owner = if p.route.relative_path.is_empty() {
-                    &p.title
-                } else {
+        for page in self.routes() {
+            let route = page.route_path();
+            let owner = match page {
+                super::SitePage::Content(p) if !p.route.relative_path.is_empty() => {
                     &p.route.relative_path
-                };
-                (&p.route.route_path, owner)
-            })
-            .chain(self.list_pages.iter().map(|p| (&p.route_path, &p.title)))
-            .chain(self.terms_pages.iter().map(|p| (&p.route_path, &p.title)))
-        {
+                }
+                _ => page.title(),
+            };
             let output = crate::builder::route_to_file_path(Path::new(""), route)?;
             if let Some(previous) = owners.insert(output.clone(), owner) {
                 anyhow::bail!(
@@ -55,10 +49,8 @@ impl super::BuiltSite {
     pub fn dead_links(&self) -> Vec<String> {
         use std::collections::{BTreeSet, HashSet};
         let mut routes: HashSet<String> = self
-            .pages
-            .iter()
-            .map(|p| p.route.route_path.as_str())
-            .chain(self.generated_route_paths())
+            .routes()
+            .map(super::SitePage::route_path)
             .map(|route| route.trim_end_matches('/').to_string())
             .collect();
         if self.has_redirects {
@@ -124,7 +116,7 @@ impl super::BuiltSite {
                     return;
                 }
                 let ids = cached.get_or_insert_with(|| {
-                    let html = self.render_page(page);
+                    let html = self.render_page(*page);
                     ID.captures_iter(html.as_deref().unwrap_or(&page.content_html))
                         .map(|caps| caps[1].to_owned())
                         .collect::<HashSet<_>>()

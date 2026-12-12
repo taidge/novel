@@ -266,7 +266,7 @@ impl<S: Input + 'static> Novel for SiteBuilder<S> {
             {
                 anyhow::ensure!(
                     br.pages.iter().any(|p| p.route.route_path == "/")
-                        || br.list_pages.iter().any(|p| p.route_path == "/")
+                        || br.list_pages.iter().any(|p| p.paginator.route_path == "/")
                         || br.terms_pages.iter().any(|p| p.route_path == "/")
                         || scoped.exists("index.html"),
                     "Missing published landing page for locale redirect to {}/ (source: {})",
@@ -379,6 +379,43 @@ impl<E: Embed + Send + Sync + 'static> Default for EmbedNovel<E> {
 // BuiltSite -- the built result, usable for rendering / writing / serving
 // ---------------------------------------------------------------------------
 
+/// A borrowed page of any kind, identified by a site-relative route.
+#[derive(Clone, Copy)]
+pub enum SitePage<'a> {
+    /// A source document or a virtual page contributed by a plugin.
+    Content(&'a PageData),
+    /// A page of a collection, series, archive or taxonomy term.
+    List(&'a ListPage),
+    /// A taxonomy overview.
+    Terms(&'a TermsPage),
+}
+
+impl<'a> From<&'a PageData> for SitePage<'a> {
+    fn from(page: &'a PageData) -> Self {
+        Self::Content(page)
+    }
+}
+
+impl<'a> SitePage<'a> {
+    /// Canonical route including any language and version, before the deployment base.
+    pub fn route_path(self) -> &'a str {
+        match self {
+            Self::Content(p) => &p.route.route_path,
+            Self::List(p) => &p.paginator.route_path,
+            Self::Terms(p) => &p.route_path,
+        }
+    }
+
+    /// Display title of this page.
+    pub fn title(self) -> &'a str {
+        match self {
+            Self::Content(p) => &p.title,
+            Self::List(p) => &p.title,
+            Self::Terms(p) => &p.title,
+        }
+    }
+}
+
 /// A fully-built documentation site.
 ///
 /// Holds all page data, navigation, sidebar, and the template engine so that
@@ -423,12 +460,31 @@ impl BuiltSite {
         self.embedded_files.iter().map(PathBuf::as_path)
     }
 
-    /// All built pages.
+    /// All content and generated pages, before redirect overrides.
+    /// Static assets, aliases, the 404 fallback and plugin files have no page model.
+    pub fn routes(&self) -> impl Iterator<Item = SitePage<'_>> {
+        self.pages
+            .iter()
+            .map(SitePage::Content)
+            .chain(self.generated_pages())
+    }
+
+    /// Look up any page by site-relative path. A trailing slash is optional.
+    pub fn route(&self, path: &str) -> Option<SitePage<'_>> {
+        if !path.starts_with('/') || path.contains("//") {
+            return None;
+        }
+        let key = path.trim_end_matches('/');
+        self.routes()
+            .find(|page| page.route_path().trim_end_matches('/') == key)
+    }
+
+    /// All content pages, including plugin-generated virtual documents.
     pub fn pages(&self) -> &[PageData] {
         &self.pages
     }
 
-    /// Find a page by its route path (e.g. `"/guide/intro"`).
+    /// Find a content page by its exact route path (e.g. `"/guide/intro"`).
     pub fn page(&self, route_path: &str) -> Option<&PageData> {
         self.pages.iter().find(|p| p.route.route_path == route_path)
     }
@@ -448,46 +504,51 @@ impl BuiltSite {
         &self.config
     }
 
-    /// Route paths generated during post-processing, such as collection lists
-    /// and taxonomy term pages. These are rendered by [`BuiltSite::write_to`]
-    /// but are not part of [`BuiltSite::pages`] because they do not originate
-    /// from source content files.
-    pub fn generated_route_paths(&self) -> impl Iterator<Item = &str> {
+    fn generated_pages(&self) -> impl Iterator<Item = SitePage<'_>> {
         self.list_pages
             .iter()
-            .map(|page| page.route_path.as_str())
-            .chain(self.terms_pages.iter().map(|page| page.route_path.as_str()))
+            .map(SitePage::List)
+            .chain(self.terms_pages.iter().map(SitePage::Terms))
+    }
+
+    /// Route paths of lists and taxonomy overviews.
+    pub fn generated_route_paths(&self) -> impl Iterator<Item = &str> {
+        self.generated_pages().map(SitePage::route_path)
     }
 
     // -- rendering ----------------------------------------------------------
 
-    /// Render a single page to a full HTML string.
-    ///
-    /// Layout dispatch:
-    /// 1. `layout: "home"` → home template
-    /// 2. `layout: "page"` → full-width page template (no sidebar/TOC)
-    /// 3. `layout: "blog"` → centered blog template with date header
-    /// 4. Everything else → doc template (sidebar + TOC)
-    pub fn render_page(&self, page: &PageData) -> Result<String> {
-        let (config, nav) = self.render_context_for_route(&page.route.route_path);
-        let layout = page.frontmatter.layout.as_deref();
-
-        // Each branch returns a NovelResult<String>; `?` converts to anyhow
-        // via the blanket From<E: std::error::Error> impl.
-        let html = if layout == Some("home") {
-            self.engine.render_home(page, config, nav)?
-        } else if layout == Some("page") {
-            self.engine.render_page_layout(page, config, nav)?
-        } else if layout == Some("blog") {
-            self.engine.render_blog(page, config, nav)?
-        } else {
-            let sidebar_items = self
-                .sidebar_keys
-                .get(&page.route.route_path)
-                .and_then(|k| self.sidebar.get(k))
-                .map(|v| v.as_slice())
-                .unwrap_or(&[]);
-            self.engine.render_doc(page, config, nav, sidebar_items)?
+    /// Render a [route](Self::route) or a [content page](Self::page) with the
+    /// same scoped templates, navigation and deployment links as [publication](Self::write_to).
+    pub fn render_page<'a>(&self, page: impl Into<SitePage<'a>>) -> Result<String> {
+        let page = page.into();
+        let (config, nav) = self.render_context_for_route(page.route_path());
+        let html = match page {
+            SitePage::Content(p) => match p.frontmatter.layout.as_deref() {
+                Some("home") => self.engine.render_home(p, config, nav)?,
+                Some("page") => self.engine.render_page_layout(p, config, nav)?,
+                Some("blog") => self.engine.render_blog(p, config, nav)?,
+                _ => {
+                    let sidebar = self
+                        .sidebar_keys
+                        .get(&p.route.route_path)
+                        .and_then(|key| self.sidebar.get(key))
+                        .map(Vec::as_slice)
+                        .unwrap_or_default();
+                    self.engine.render_doc(p, config, nav, sidebar)?
+                }
+            },
+            SitePage::List(p) => self.engine.render_list_with_template(
+                &p.template_name,
+                p.title.clone(),
+                &p.paginator,
+                config,
+                nav,
+            )?,
+            SitePage::Terms(p) => {
+                self.engine
+                    .render_terms(p.title.clone(), &p.terms, config, nav)?
+            }
         };
         Ok(rewrite_base_links_in_html(&html, &self.config.base))
     }
@@ -655,9 +716,8 @@ impl BuiltSite {
                 redirects.insert(route_to_file_path(output_dir, route)?);
             }
         }
-        // Pages
-        for page in &self.pages {
-            let out_path = route_to_file_path(output_dir, &page.route.route_path)?;
+        for page in self.routes() {
+            let out_path = route_to_file_path(output_dir, page.route_path())?;
             if redirects.contains(&out_path) {
                 continue;
             }
@@ -665,48 +725,8 @@ impl BuiltSite {
             if let Some(parent) = out_path.parent() {
                 std::fs::create_dir_all(parent)?;
             }
-            util::write_output(&out_path, html, &page.route.route_path)?;
+            util::write_output(&out_path, html, page.route_path())?;
             info!("Generated: {}", out_path.display());
-        }
-
-        // List pages (collections + taxonomy terms, paginated)
-        for lp in &self.list_pages {
-            let (config, nav) = self.render_context_for_route(&lp.route_path);
-            let out_path = route_to_file_path(output_dir, &lp.route_path)?;
-            if redirects.contains(&out_path) {
-                continue;
-            }
-            let html = self.engine.render_list_with_template(
-                &lp.template_name,
-                lp.title.clone(),
-                &lp.paginator,
-                config,
-                nav,
-            )?;
-            let html = rewrite_base_links_in_html(&html, &self.config.base);
-            if let Some(parent) = out_path.parent() {
-                std::fs::create_dir_all(parent)?;
-            }
-            util::write_output(&out_path, html, &lp.route_path)?;
-            info!("Generated list: {}", out_path.display());
-        }
-
-        // Taxonomy overview pages
-        for tp in &self.terms_pages {
-            let (config, nav) = self.render_context_for_route(&tp.route_path);
-            let out_path = route_to_file_path(output_dir, &tp.route_path)?;
-            if redirects.contains(&out_path) {
-                continue;
-            }
-            let html = self
-                .engine
-                .render_terms(tp.title.clone(), &tp.terms, config, nav)?;
-            let html = rewrite_base_links_in_html(&html, &self.config.base);
-            if let Some(parent) = out_path.parent() {
-                std::fs::create_dir_all(parent)?;
-            }
-            util::write_output(&out_path, html, &tp.route_path)?;
-            info!("Generated terms: {}", out_path.display());
         }
 
         // 404

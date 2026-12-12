@@ -116,16 +116,17 @@ site.write_to("./output")?;
 ```rust
 let site = DirNovel::new("docs").build()?;
 
-// 遍历所有页面
-for page in site.pages() {
-    println!("{}: {}", page.route.route_path, page.title);
+for page in site.routes() {
+    println!("{}: {}", page.route_path(), page.title());
 }
 
-// 查找某个具体页面
+// 查找内容页
 if let Some(page) = site.page("/guide/intro") {
     println!("Found: {}", page.title);
 }
 ```
+
+`routes()` 和 `route(path)` 统一提供内容页、分页列表和分类总览。查询路径应包含语言和版本前缀，省略部署前缀。`pages()` 和 `page(path)` 仅提供内容页。查询结果反映重定向等发布规则覆盖前的页面。
 
 ### 渲染单个页面
 
@@ -133,8 +134,10 @@ if let Some(page) = site.page("/guide/intro") {
 let site = DirNovel::new("docs").build()?;
 
 // 将一个页面渲染为完整的 HTML 字符串
-let page = site.page("/guide/intro").unwrap();
-let html = site.render_page(page)?;
+if let Some(page) = site.route("/posts/") {
+    let html = site.render_page(page)?;
+    println!("{}", html);
+}
 
 // 渲染 404 页面
 let not_found_html = site.render_404()?;
@@ -186,7 +189,7 @@ async fn main() {
     let app = Router::new()
         .route("/docs/{*path}", get(move |Path(path): Path<String>| {
             let route = format!("/{}", path);
-            let html = site.page(&route)
+            let html = site.route(&route)
                 .and_then(|p| site.render_page(p).ok())
                 .unwrap_or_else(|| site.render_404().unwrap());
             async move { Html(html) }
