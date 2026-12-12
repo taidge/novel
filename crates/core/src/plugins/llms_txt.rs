@@ -119,8 +119,7 @@ pub fn generate_llms_full_txt(site: &BuiltSiteView) -> String {
 
 fn public_pages<'a>(site: &'a BuiltSiteView<'a>) -> Vec<&'a PageData> {
     let mut pages: Vec<&PageData> = site
-        .pages
-        .iter()
+        .content_pages()
         .filter(|page| is_public_page(page))
         .collect();
     pages.sort_by(|a, b| a.route.route_path.cmp(&b.route.route_path));
@@ -254,6 +253,7 @@ mod tests {
         let nav = Vec::new();
         let sidebar = HashMap::new();
         let site = BuiltSiteView {
+            has_redirects: false,
             config: &config,
             pages: &pages,
             nav: &nav,
@@ -280,6 +280,7 @@ mod tests {
         let nav = Vec::new();
         let sidebar = HashMap::new();
         let site = BuiltSiteView {
+            has_redirects: false,
             config: &config,
             pages: &pages,
             nav: &nav,
@@ -309,6 +310,7 @@ mod tests {
         let nav = Vec::new();
         let sidebar = HashMap::new();
         let site = BuiltSiteView {
+            has_redirects: false,
             config: &config,
             pages: &pages,
             nav: &nav,
@@ -332,6 +334,7 @@ mod tests {
         let nav = Vec::new();
         let sidebar = HashMap::new();
         let site = BuiltSiteView {
+            has_redirects: false,
             config: &config,
             pages: &pages,
             nav: &nav,
@@ -353,6 +356,7 @@ mod tests {
         let nav = Vec::new();
         let sidebar = HashMap::new();
         let site = BuiltSiteView {
+            has_redirects: false,
             config: &config,
             pages: &pages,
             nav: &nav,

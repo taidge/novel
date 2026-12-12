@@ -15,9 +15,11 @@ static HEADING: LazyLock<Regex> = LazyLock::new(|| {
 
 /// A page stores its introduction and its sections, without duplicating the
 /// section bodies in a page-sized search field.
-pub fn generate_search_index(pages: &[PageData]) -> Vec<SearchIndexEntry> {
+pub fn generate_search_index<'a>(
+    pages: impl IntoIterator<Item = &'a PageData>,
+) -> Vec<SearchIndexEntry> {
     pages
-        .iter()
+        .into_iter()
         .map(|page| {
             let (content, mut sections) = split_content(&page.content_html);
             let labels: std::collections::HashMap<_, _> = page

@@ -253,7 +253,7 @@ impl TemplateEngine {
         })
     }
 
-    fn has_manifest(&self, config: &SiteConfig) -> bool {
+    pub(crate) fn has_manifest(&self, config: &SiteConfig) -> bool {
         config.pwa.enabled && self.outputs.contains(&SiteOutput::Manifest)
     }
 

@@ -548,7 +548,7 @@ impl BuiltSite {
 
     /// Search index serialised to JSON.
     pub fn search_index_json(&self) -> Result<String> {
-        let idx = generate_search_index(&self.pages);
+        let idx = generate_search_index(self.as_view().content_pages());
         Ok(serde_json::to_string(&idx)?)
     }
 
@@ -579,6 +579,7 @@ impl BuiltSite {
     /// Create a `BuiltSiteView` for plugin consumption.
     fn as_view(&self) -> BuiltSiteView<'_> {
         BuiltSiteView {
+            has_redirects: self.has_redirects,
             config: &self.config,
             pages: &self.pages,
             nav: &self.nav,
@@ -782,6 +783,10 @@ window.location.replace(match ? match[1] : {default_locale_json});
         }
 
         self.copy_static_assets(output_dir)?;
+        if self.engine.has_manifest(&self.config) {
+            let worker = plugins::pwa::generate_service_worker(&view, output_dir)?;
+            util::write_output(&output_dir.join("service-worker.js"), worker, "pwa")?;
+        }
 
         // Build summary: walk dist/, count + size everything, print, persist.
         // Failures here are non-fatal — the build itself already succeeded.

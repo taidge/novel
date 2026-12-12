@@ -35,6 +35,7 @@ impl PluginRegistry {
 
 /// Borrowed site data for navigation and output hooks. Navigation hooks run per scope.
 pub struct BuiltSiteView<'a> {
+    pub has_redirects: bool,
     pub config: &'a SiteConfig,
     pub pages: &'a [PageData],
     pub nav: &'a [NavItem],
@@ -51,6 +52,24 @@ pub enum SiteOutput {
     Feed,
     Sitemap,
     Redirects,
+}
+
+impl BuiltSiteView<'_> {
+    /// Content that still owns its public route after explicit redirects.
+    /// Alias routes remain additional entry points to the same content.
+    pub fn content_pages(&self) -> impl Iterator<Item = &PageData> {
+        let redirected: std::collections::HashSet<_> = self
+            .config
+            .redirects
+            .keys()
+            .map(|path| path.trim_matches('/'))
+            .collect();
+        self.pages.iter().filter(move |page| {
+            !self.has_redirects
+                || (page.frontmatter.redirect.is_none()
+                    && !redirected.contains(page.route.route_path.trim_matches('/')))
+        })
+    }
 }
 
 /// Extension point for Novel's build pipeline.

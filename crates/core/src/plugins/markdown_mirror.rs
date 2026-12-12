@@ -21,8 +21,7 @@ impl Plugin for MarkdownMirrorPlugin {
             return vec![];
         }
 
-        site.pages
-            .iter()
+        site.content_pages()
             .filter(|page| is_public_page(page))
             .map(|page| {
                 let body = markdown_for_page(site, page);
@@ -103,6 +102,7 @@ mod tests {
         let nav = Vec::new();
         let sidebar = std::collections::HashMap::new();
         let site = BuiltSiteView {
+            has_redirects: false,
             config: &config,
             pages: &[],
             nav: &nav,
