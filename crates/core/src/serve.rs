@@ -1,5 +1,4 @@
 use std::path::Path;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use anyhow::{Context, Result};
 use salvo::prelude::*;
@@ -7,7 +6,25 @@ use salvo::serve_static::StaticDir;
 
 use crate::BuiltSite;
 
-static NEXT_TEMP_SITE_ID: AtomicU64 = AtomicU64::new(0);
+struct TemporarySite {
+    files: StaticDir,
+    // Keep both the published files and their sibling transaction directory
+    // alive until the last reference to this handler is dropped.
+    _root: tempfile::TempDir,
+}
+
+#[handler]
+impl TemporarySite {
+    async fn handle(
+        &self,
+        req: &mut Request,
+        depot: &mut Depot,
+        res: &mut Response,
+        ctrl: &mut FlowCtrl,
+    ) {
+        self.files.handle(req, depot, res, ctrl).await;
+    }
+}
 
 impl BuiltSite {
     /// Convert this built site into a Salvo router that serves the documentation.
@@ -22,10 +39,17 @@ impl BuiltSite {
     /// );
     /// ```
     pub fn into_salvo_router(self) -> Result<Router> {
-        let tmp = next_temp_site_dir();
-        self.write_to(&tmp)
-            .with_context(|| format!("failed to prepare Salvo site in {}", tmp.display()))?;
-        salvo_static_router(&tmp)
+        self.temporary_router(tempfile::tempdir()?)
+    }
+
+    fn temporary_router(self, root: tempfile::TempDir) -> Result<Router> {
+        let output = root.path().join("site");
+        self.write_to(&output)
+            .with_context(|| format!("failed to prepare Salvo site in {}", output.display()))?;
+        Ok(Router::with_path("{**path}").get(TemporarySite {
+            files: static_files(&output),
+            _root: root,
+        }))
     }
 }
 
@@ -41,17 +65,25 @@ pub fn static_files(dir: &Path) -> StaticDir {
         .auto_list(false)
 }
 
-fn next_temp_site_dir() -> std::path::PathBuf {
-    let id = NEXT_TEMP_SITE_ID.fetch_add(1, Ordering::Relaxed);
-    std::env::temp_dir().join(format!("novel-serve-{}-{id}", std::process::id()))
-}
-
 #[cfg(test)]
 mod tests {
-    use super::next_temp_site_dir;
+    use std::sync::Arc;
+
+    use crate::{DirNovel, Novel};
 
     #[test]
-    fn embedded_salvo_sites_use_unique_process_local_directories() {
-        assert_ne!(next_temp_site_dir(), next_temp_site_dir());
+    fn last_router_reference_releases_site_and_publication_state() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().to_owned();
+        let docs =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/custom_renderer");
+        let site = DirNovel::new(docs).build().unwrap();
+        let router = Arc::new(site.temporary_router(root).unwrap());
+        let active = router.clone();
+        drop(router);
+        assert!(path.join("site/index.html").is_file());
+        assert!(path.join(".site.novel-publish").is_dir());
+        drop(active);
+        assert!(!path.exists());
     }
 }

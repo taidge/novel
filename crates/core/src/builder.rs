@@ -68,33 +68,25 @@ pub(crate) fn build_pages(
     let routes = scan_routes(&files, source_root)?;
     info!("Found {} routes", routes.len());
 
-    let has_typst_routes = routes.iter().any(|r| r.relative_path.ends_with(".typ"));
-    if has_typst_routes && typst_processor.is_none() {
-        tracing::warn!(
-            "Found .typ files but this build has no project root (embedded source) — \
-             typst compilation requires a filesystem project root, these files will be skipped."
-        );
-    } else if has_typst_routes && !TypstProcessor::is_available() {
-        tracing::warn!(
-            "Found .typ files but `typst` CLI is not on PATH — \
-             these files will be skipped. Install typst: https://typst.app"
-        );
+    if let Some(route) = routes.iter().find(|r| r.relative_path.ends_with(".typ")) {
+        if typst_processor.is_none() {
+            return Err(NovelError::Build(format!(
+                "{}: Typst compilation requires a filesystem source",
+                route.relative_path
+            )));
+        }
+        if !TypstProcessor::is_available() {
+            return Err(NovelError::Build(format!(
+                "{}: Typst CLI is unavailable. Install typst: https://typst.app",
+                route.relative_path
+            )));
+        }
     }
-
-    // Typst is only "available" if the processor exists (needs project root)
-    // AND the CLI is installed. Previously the processor check was missing,
-    // so EmbedNovel with .typ files would panic at the .expect() below.
-    let typst_available =
-        has_typst_routes && typst_processor.is_some() && TypstProcessor::is_available();
 
     // Read all file contents sequentially (I/O bound)
     let mut route_contents = Vec::new();
     let mut read_failures = Vec::new();
     for route in routes {
-        // Skip .typ files when typst is not available
-        if route.relative_path.ends_with(".typ") && !typst_available {
-            continue;
-        }
         match source.read_to_string(&route.relative_path) {
             Ok(content) => route_contents.push((route, content)),
             Err(e) => read_failures.push(format!("{}: {}", route.relative_path, e)),
