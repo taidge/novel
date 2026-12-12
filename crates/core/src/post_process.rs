@@ -1,26 +1,13 @@
-//! Post-processing stage of the build pipeline.
-//!
-//! After pages are parsed and their content is ready, this module does the
-//! work that only makes sense when all pages are known:
-//!
-//! - Build virtual list pages for each collection, series, and date archive (year + year/month),
-//!   each with its own paginator.
-//! - Build a taxonomy inverted index and emit per-term list pages plus an overview ("terms cloud")
-//!   page per taxonomy.
-//!
-//! The result is the (possibly filtered) vector of real pages plus two
-//! vectors of virtual list / term-overview pages that `BuiltSite` stores and
-//! renders at write time.
-//!
-//! Extracted from `lib.rs` in T-CODE-1.
+//! Derive collection, series, archive and taxonomy pages from published content.
 
 use std::cmp::Reverse;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 use slug::slugify;
 
 use crate::config::SiteConfig;
 use crate::content::{self, Collection};
+use crate::model::content::CollectionConfig;
 use crate::model::page::PageData;
 use crate::pagination::{self, PageRef, Paginator};
 use crate::template::TermSummary;
@@ -41,198 +28,122 @@ pub(crate) struct TermsPage {
     pub terms: Vec<TermSummary>,
 }
 
+enum ListKind<'a> {
+    Collection(&'a CollectionConfig),
+    Series,
+    Archive,
+    Term(Option<usize>),
+}
+
+fn append_list(
+    out: &mut Vec<ListPage>,
+    config: &crate::config::PaginationConfig,
+    base: &str,
+    title: String,
+    mut entries: Vec<&PageData>,
+    kind: ListKind<'_>,
+) {
+    let published = |page: &&PageData| {
+        page.published_at
+            .as_deref()
+            .and_then(crate::dates::timestamp)
+    };
+    match kind {
+        ListKind::Collection(collection) => {
+            content::sort_collection_entries(&mut entries, collection)
+        }
+        ListKind::Series => entries.sort_by_key(published),
+        ListKind::Term(_) | ListKind::Archive => {
+            entries.sort_by_key(|page| Reverse(published(page)))
+        }
+    }
+    let (per_page, template) = match kind {
+        ListKind::Collection(collection) => (
+            collection.per_page,
+            list_template_name(&collection.list_layout),
+        ),
+        ListKind::Term(size) => (size, "list.html".into()),
+        ListKind::Series | ListKind::Archive => (None, "list.html".into()),
+    };
+    // Collection lists alone fall back to the escaped description.
+    let fallback = matches!(kind, ListKind::Collection(_));
+    let items = entries.into_iter().map(|page| PageRef {
+        title: page.title.clone(),
+        url: page.route.route_path.clone(),
+        published_at: page.published_at.clone(),
+        summary_html: page.summary_html.clone().or_else(|| {
+            (fallback && !page.description.is_empty())
+                .then(|| format!("<p>{}</p>", util::html_escape(&page.description)))
+        }),
+    });
+    for paginator in pagination::paginate(base, items, per_page, config) {
+        out.push(ListPage {
+            route_path: paginator.route_path.clone(),
+            title: title.clone(),
+            template_name: template.clone(),
+            paginator,
+        });
+    }
+}
+
 pub(crate) fn generated_pages(
     config: &SiteConfig,
     pages: &[PageData],
     collections: &HashMap<String, Collection>,
 ) -> (Vec<ListPage>, Vec<TermsPage>) {
-    // 3. Per-collection: build paginated list pages.
     let mut list_pages = Vec::new();
-    for (name, coll) in collections {
-        if !coll.config.publish {
-            continue;
+    let mut series = BTreeMap::<&str, Vec<&PageData>>::new();
+    let mut archives = BTreeMap::<&str, Vec<&PageData>>::new();
+    let mut members = HashMap::<&str, Vec<&PageData>>::new();
+    for page in pages {
+        if let Some(name) = page.collection.as_deref()
+            && page.route.route_path.trim_matches('/') != name
+        {
+            members.entry(name).or_default().push(page);
         }
-        // Gather entries for this collection (skip the collection's own index page if any)
-        let mut entries: Vec<&PageData> = pages
-            .iter()
-            .filter(|p| p.collection.as_deref() == Some(name.as_str()))
-            .filter(|p| {
-                // Skip the index page itself (route ends in /<name>/)
-                let r = &p.route.route_path;
-                r.trim_end_matches('/') != format!("/{}", name).trim_end_matches('/')
-            })
-            .collect();
-        content::sort_collection_entries(&mut entries, &coll.config);
+        if let Some(name) = page.frontmatter.series.as_deref() {
+            series.entry(name).or_default().push(page);
+        }
+        if let Some(date) = page.published_at.as_deref() {
+            for period in [date.get(..4), date.get(..7)].into_iter().flatten() {
+                archives.entry(period).or_default().push(page);
+            }
+        }
+    }
 
-        let items: Vec<PageRef> = entries
-            .iter()
-            .map(|p| PageRef {
-                title: p.title.clone(),
-                url: p.route.route_path.clone(),
-                published_at: p.published_at.clone(),
-                summary_html: p.summary_html.clone().or_else(|| {
-                    if !p.description.is_empty() {
-                        Some(format!("<p>{}</p>", util::html_escape(&p.description)))
-                    } else {
-                        None
-                    }
-                }),
-            })
-            .collect();
-
-        let base_route = format!("/{}/", name);
-        let per = coll.config.per_page.unwrap_or_else(|| items.len().max(1));
-        let paginators = pagination::paginate(
-            &base_route,
-            items,
-            per,
-            &config.pagination.page_path,
-            config.pagination.first_page_in_root,
+    for (name, collection) in collections {
+        if collection.config.publish {
+            append_list(
+                &mut list_pages,
+                &config.pagination,
+                &format!("/{name}/"),
+                capitalize(name),
+                members.remove(name.as_str()).unwrap_or_default(),
+                ListKind::Collection(&collection.config),
+            );
+        }
+    }
+    for (name, entries) in series {
+        append_list(
+            &mut list_pages,
+            &config.pagination,
+            &format!("/series/{}/", slugify(name)),
+            format!("Series: {name}"),
+            entries,
+            ListKind::Series,
         );
-        for paginator in paginators {
-            list_pages.push(ListPage {
-                route_path: paginator.route_path.clone(),
-                title: capitalize(name),
-                template_name: list_template_name(&coll.config.list_layout),
-                paginator,
-            });
-        }
+    }
+    for (period, entries) in archives {
+        append_list(
+            &mut list_pages,
+            &config.pagination,
+            &format!("/archive/{}/", period.replace('-', "/")),
+            format!("Archive: {period}"),
+            entries,
+            ListKind::Archive,
+        );
     }
 
-    // 3b. Series: group entries by frontmatter.series and emit list pages.
-    {
-        use std::collections::BTreeMap;
-        let mut series_map: BTreeMap<String, Vec<&PageData>> = BTreeMap::new();
-        for p in pages {
-            if let Some(ref s) = p.frontmatter.series {
-                series_map.entry(s.clone()).or_default().push(p);
-            }
-        }
-        for (series, mut entries) in series_map {
-            // Sort series chronologically (asc by date) so reading order makes sense.
-            entries.sort_by_key(|page| {
-                page.published_at
-                    .as_deref()
-                    .and_then(crate::dates::timestamp)
-            });
-            let items: Vec<PageRef> = entries
-                .iter()
-                .map(|p| PageRef {
-                    title: p.title.clone(),
-                    url: p.route.route_path.clone(),
-                    published_at: p.published_at.clone(),
-                    summary_html: p.summary_html.clone(),
-                })
-                .collect();
-            let slug = slugify(&series);
-            let base_route = format!("/series/{}/", slug);
-            let paginators = pagination::paginate(
-                &base_route,
-                items,
-                usize::MAX, // single-page series index
-                &config.pagination.page_path,
-                config.pagination.first_page_in_root,
-            );
-            for paginator in paginators {
-                list_pages.push(ListPage {
-                    route_path: paginator.route_path.clone(),
-                    title: format!("Series: {}", series),
-                    template_name: "list.html".to_string(),
-                    paginator,
-                });
-            }
-        }
-    }
-
-    // 3c. Date archives (year + year/month) for pages with `date`.
-    {
-        use std::collections::BTreeMap;
-        let mut by_year: BTreeMap<String, Vec<&PageData>> = BTreeMap::new();
-        let mut by_ym: BTreeMap<String, Vec<&PageData>> = BTreeMap::new();
-        for p in pages {
-            if let Some(date) = p.published_at.as_deref() {
-                if date.len() >= 4 {
-                    by_year.entry(date[..4].to_string()).or_default().push(p);
-                }
-                if date.len() >= 7 {
-                    by_ym
-                        .entry(date[..7].replace('-', "/"))
-                        .or_default()
-                        .push(p);
-                }
-            }
-        }
-        for (year, mut entries) in by_year {
-            entries.sort_by_key(|page| {
-                Reverse(
-                    page.published_at
-                        .as_deref()
-                        .and_then(crate::dates::timestamp),
-                )
-            });
-            let items: Vec<PageRef> = entries
-                .iter()
-                .map(|p| PageRef {
-                    title: p.title.clone(),
-                    url: p.route.route_path.clone(),
-                    published_at: p.published_at.clone(),
-                    summary_html: p.summary_html.clone(),
-                })
-                .collect();
-            let base_route = format!("/archive/{}/", year);
-            let paginators = pagination::paginate(
-                &base_route,
-                items,
-                usize::MAX,
-                &config.pagination.page_path,
-                config.pagination.first_page_in_root,
-            );
-            for paginator in paginators {
-                list_pages.push(ListPage {
-                    route_path: paginator.route_path.clone(),
-                    title: format!("Archive: {}", year),
-                    template_name: "list.html".to_string(),
-                    paginator,
-                });
-            }
-        }
-        for (ym, mut entries) in by_ym {
-            entries.sort_by_key(|page| {
-                Reverse(
-                    page.published_at
-                        .as_deref()
-                        .and_then(crate::dates::timestamp),
-                )
-            });
-            let items: Vec<PageRef> = entries
-                .iter()
-                .map(|p| PageRef {
-                    title: p.title.clone(),
-                    url: p.route.route_path.clone(),
-                    published_at: p.published_at.clone(),
-                    summary_html: p.summary_html.clone(),
-                })
-                .collect();
-            let base_route = format!("/archive/{}/", ym);
-            let paginators = pagination::paginate(
-                &base_route,
-                items,
-                usize::MAX,
-                &config.pagination.page_path,
-                config.pagination.first_page_in_root,
-            );
-            for paginator in paginators {
-                list_pages.push(ListPage {
-                    route_path: paginator.route_path.clone(),
-                    title: format!("Archive: {}", ym.replace('/', "-")),
-                    template_name: "list.html".to_string(),
-                    paginator,
-                });
-            }
-        }
-    }
-
-    // 4. Taxonomies: build inverted index, term pages, overview pages.
     let mut terms_pages = Vec::new();
     let tax_set = taxonomy::build(pages, &config.taxonomies);
     for (key, tax_cfg) in &config.taxonomies {
@@ -240,43 +151,15 @@ pub(crate) fn generated_pages(
             continue;
         };
 
-        // Term pages
-        for (term, page_indices) in &idx.terms {
-            let mut entries: Vec<&PageData> = page_indices.iter().map(|i| &pages[*i]).collect();
-            // Sort: date desc by default
-            entries.sort_by_key(|page| {
-                Reverse(
-                    page.published_at
-                        .as_deref()
-                        .and_then(crate::dates::timestamp),
-                )
-            });
-            let items: Vec<PageRef> = entries
-                .iter()
-                .map(|p| PageRef {
-                    title: p.title.clone(),
-                    url: p.route.route_path.clone(),
-                    published_at: p.published_at.clone(),
-                    summary_html: p.summary_html.clone(),
-                })
-                .collect();
-            let base_route = taxonomy::term_route(key, term, tax_cfg);
-            let per = tax_cfg.per_page.unwrap_or(items.len().max(1));
-            let paginators = pagination::paginate(
-                &base_route,
-                items,
-                per,
-                &config.pagination.page_path,
-                config.pagination.first_page_in_root,
+        for (term, indices) in &idx.terms {
+            append_list(
+                &mut list_pages,
+                &config.pagination,
+                &taxonomy::term_route(key, term, tax_cfg),
+                format!("{key}: {term}"),
+                indices.iter().map(|i| &pages[*i]).collect(),
+                ListKind::Term(tax_cfg.per_page),
             );
-            for paginator in paginators {
-                list_pages.push(ListPage {
-                    route_path: paginator.route_path.clone(),
-                    title: format!("{}: {}", key, term),
-                    template_name: "list.html".to_string(),
-                    paginator,
-                });
-            }
         }
 
         // Taxonomy overview page (terms cloud)

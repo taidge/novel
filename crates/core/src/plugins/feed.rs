@@ -2,6 +2,7 @@ use std::collections::BTreeSet;
 
 use crate::model::page::PageData;
 use crate::plugin::{BuiltSiteView, Plugin};
+use crate::util::xml_escape;
 
 pub struct FeedPlugin;
 
@@ -223,12 +224,4 @@ fn append_updated(xml: &mut String, page: &PageData) {
     {
         xml.push_str(&format!("    <updated>{date}</updated>\n"));
     }
-}
-
-fn xml_escape(s: &str) -> String {
-    s.replace('&', "&amp;")
-        .replace('<', "&lt;")
-        .replace('>', "&gt;")
-        .replace('"', "&quot;")
-        .replace('\'', "&apos;")
 }

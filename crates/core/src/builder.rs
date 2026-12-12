@@ -15,7 +15,7 @@ use crate::routing::scan_routes;
 use crate::sidebar::{generate_nav, generate_sidebar};
 use crate::source::DocsSource;
 use crate::typst_processor::TypstProcessor;
-use crate::util::safe_join_relative;
+use crate::util::{safe_join_relative, title_case};
 
 /// Internal build result
 pub(crate) struct BuildResult {
@@ -398,20 +398,6 @@ fn compute_breadcrumbs(
 
         page.breadcrumbs = crumbs;
     }
-}
-
-fn title_case(s: &str) -> String {
-    s.replace('-', " ")
-        .split_whitespace()
-        .map(|word| {
-            let mut chars = word.chars();
-            match chars.next() {
-                None => String::new(),
-                Some(c) => format!("{}{}", c.to_uppercase(), chars.as_str()),
-            }
-        })
-        .collect::<Vec<_>>()
-        .join(" ")
 }
 
 #[cfg(test)]
