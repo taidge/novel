@@ -178,6 +178,20 @@ impl TemplateEngine {
         config: &SiteConfig,
         custom: Option<Arc<dyn TemplateRenderer>>,
     ) -> NovelResult<Self> {
+        config
+            .validate_assets()
+            .map_err(|error| NovelError::Config(error.to_string()))?;
+        if !config.sass.entries.is_empty() && (!cfg!(feature = "sass") || project_root.is_none()) {
+            return Err(NovelError::Config(
+                "sass.entries requires the sass feature and a filesystem project".into(),
+            ));
+        }
+        if !config.images.sizes.is_empty() && (!cfg!(feature = "images") || project_root.is_none())
+        {
+            return Err(NovelError::Config(
+                "images.sizes requires the images feature and a filesystem project".into(),
+            ));
+        }
         let renderer: Arc<dyn TemplateRenderer> = match (custom, config.template_engine.as_str()) {
             (Some(renderer), _) => renderer,
             (None, "minijinja" | "") => Arc::new(minijinja_engine::MiniJinjaRenderer::new(

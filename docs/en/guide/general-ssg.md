@@ -197,7 +197,7 @@ The minijinja engine registers two global functions:
 ```jinja
 <link rel="stylesheet" href="{{ asset_url('assets/extra.css') }}">
 
-<img src="/_resized/cover-800.jpg"
+<img src="{{ asset_url('cover.jpg') }}"
      srcset="{{ image_set('cover.jpg', [400, 800, 1600]) }}"
      sizes="(max-width: 600px) 400px, 800px"
      loading="lazy">
@@ -235,8 +235,9 @@ cargo install --path crates/cli --features novel-core/images
 ```toml
 [images]
 sizes   = [400, 800, 1600]
-quality = 82
 ```
+
+`image_set` only lists requested widths that appear in `images.sizes` and are smaller than the source image. Widths must be positive. Use the original image for `src` so the fallback works even when no variants are produced. Remove the old `quality` setting from existing configurations. Encoders use their default quality.
 
 Outputs land in `dist/_resized/<path>/<stem>-<width>.<ext>` and pair with the `image_set()` template helper.
 

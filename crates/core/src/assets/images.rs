@@ -9,74 +9,92 @@ use anyhow::Result;
 
 use crate::config::ImagesConfig;
 
-#[cfg(feature = "images")]
-const SUPPORTED_EXTS: &[&str] = &["jpg", "jpeg", "png", "webp"];
+pub(crate) type ImageVariants = std::collections::BTreeMap<String, Vec<(u32, String)>>;
 
+/// The template helper and the encoder must agree on names and available widths.
 #[cfg(feature = "images")]
-pub fn process(cfg: &ImagesConfig, docs_root: &Path, output_dir: &Path) -> Result<()> {
+pub(crate) fn variants(cfg: &ImagesConfig, docs_root: &Path) -> Result<ImageVariants> {
+    use anyhow::Context;
+
+    let mut images = ImageVariants::new();
     if cfg.sizes.is_empty() {
-        return Ok(());
+        return Ok(images);
     }
-    let resized_root = output_dir.join("_resized");
-    for entry in walkdir::WalkDir::new(docs_root)
-        .into_iter()
-        .filter_map(|e| e.ok())
-    {
+    let widths: std::collections::BTreeSet<_> = cfg.sizes.iter().copied().collect();
+    anyhow::ensure!(
+        !widths.contains(&0),
+        "images.sizes must contain positive widths"
+    );
+    for entry in walkdir::WalkDir::new(docs_root) {
+        let entry = entry?;
         if !entry.file_type().is_file() {
             continue;
         }
         let path = entry.path();
-        let ext = path
-            .extension()
-            .and_then(|e| e.to_str())
-            .map(|s| s.to_ascii_lowercase());
-        if !ext
-            .as_deref()
-            .map(|e| SUPPORTED_EXTS.contains(&e))
-            .unwrap_or(false)
-        {
+        let Some(ext) = path.extension().and_then(|e| e.to_str()) else {
+            continue;
+        };
+        let ext = ext.to_ascii_lowercase();
+        if !matches!(ext.as_str(), "jpg" | "jpeg" | "png" | "webp") {
             continue;
         }
+        let (original_width, _) = image::image_dimensions(path)
+            .with_context(|| format!("cannot read image {}", path.display()))?;
+        let relative = path.strip_prefix(docs_root)?;
+        let source = relative.to_str().context("invalid image path")?;
+        // Do not reinterpret a literal Unix backslash as a directory separator.
+        #[cfg(unix)]
+        anyhow::ensure!(!source.contains('\\'), "invalid image path {source}");
+        let stem = relative
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .context("invalid image name")?;
+        let mut rows = Vec::new();
+        for &width in widths.range(..original_width) {
+            let output = Path::new("_resized")
+                .join(relative.with_file_name(format!("{stem}-{width}.{ext}")));
+            rows.push((width, output.to_string_lossy().replace('\\', "/")));
+        }
+        if !rows.is_empty() {
+            images.insert(source.replace('\\', "/"), rows);
+        }
+    }
+    Ok(images)
+}
 
-        let img = match image::open(path) {
-            Ok(i) => i,
-            Err(e) => {
-                tracing::warn!("image open failed for {}: {}", path.display(), e);
-                continue;
-            }
-        };
-        let (orig_w, _) = (img.width(), img.height());
-        let rel = path.strip_prefix(docs_root).unwrap_or(path);
-        let stem = rel.file_stem().and_then(|s| s.to_str()).unwrap_or("img");
-        let parent = rel.parent().unwrap_or(Path::new(""));
-        let ext_str = ext.as_deref().unwrap_or("jpg");
+#[cfg(feature = "images")]
+pub fn process(cfg: &ImagesConfig, docs_root: &Path, output_dir: &Path) -> Result<()> {
+    use anyhow::Context;
 
-        for &w in &cfg.sizes {
-            if w >= orig_w {
-                continue;
+    for (source, variants) in variants(cfg, docs_root)? {
+        let img = image::open(docs_root.join(&source))
+            .with_context(|| format!("cannot decode image {source}"))?;
+        for (width, output) in variants {
+            let height =
+                (u64::from(img.height()) * u64::from(width) / u64::from(img.width())).max(1) as u32;
+            let resized = img.resize_exact(width, height, image::imageops::FilterType::Lanczos3);
+            let out_path = output_dir.join(output);
+            if let Some(parent) = out_path.parent() {
+                std::fs::create_dir_all(parent)?;
             }
-            let h = (img.height() as f32 * (w as f32 / orig_w as f32)) as u32;
-            let resized = img.resize(w, h, image::imageops::FilterType::Lanczos3);
-            let out_dir = resized_root.join(parent);
-            std::fs::create_dir_all(&out_dir)?;
-            let out_name = format!("{}-{}.{}", stem, w, ext_str);
-            let out_path = out_dir.join(out_name);
-            let mut file = std::io::BufWriter::new(crate::util::create_output(
-                &out_path,
-                &rel.display().to_string(),
-            )?);
+            let mut file = std::io::BufWriter::new(crate::util::create_output(&out_path, &source)?);
             resized.write_to(&mut file, image::ImageFormat::from_path(&out_path)?)?;
             std::io::Write::flush(&mut file)?;
         }
     }
-    tracing::info!("Image processing complete");
     Ok(())
 }
 
 #[cfg(not(feature = "images"))]
-pub fn process(cfg: &ImagesConfig, _docs_root: &Path, _output_dir: &Path) -> Result<()> {
-    if !cfg.sizes.is_empty() {
-        tracing::warn!("image sizes configured but novel-core was built without `images` feature");
-    }
-    Ok(())
+pub(crate) fn variants(cfg: &ImagesConfig, _docs_root: &Path) -> Result<ImageVariants> {
+    anyhow::ensure!(
+        cfg.sizes.is_empty(),
+        "images.sizes requires the images feature"
+    );
+    Ok(ImageVariants::new())
+}
+
+#[cfg(not(feature = "images"))]
+pub fn process(cfg: &ImagesConfig, docs_root: &Path, _output_dir: &Path) -> Result<()> {
+    variants(cfg, docs_root).map(|_| ())
 }
