@@ -3,9 +3,11 @@ use crate::model::search::{SearchIndexEntry, SearchSection};
 use crate::util::strip_html_tags;
 
 /// Generate search index from all pages with section-level content splitting
-pub fn generate_search_index(pages: &[PageData]) -> Vec<SearchIndexEntry> {
+pub fn generate_search_index<'a>(
+    pages: impl IntoIterator<Item = &'a PageData>,
+) -> Vec<SearchIndexEntry> {
     pages
-        .iter()
+        .into_iter()
         .map(|page| {
             let plain_content = strip_html_tags(&page.content_html);
             let headers: Vec<String> = page.toc.iter().map(|t| t.text.clone()).collect();

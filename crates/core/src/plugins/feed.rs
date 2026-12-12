@@ -27,8 +27,7 @@ impl Plugin for FeedPlugin {
         // `feed = true` flag in its _collection.toml. Discovered by scanning
         // pages for `collection` field.
         let collections: BTreeSet<String> = site
-            .pages
-            .iter()
+            .content_pages()
             .filter_map(|p| p.collection.clone())
             .collect();
         for col in collections {
@@ -49,8 +48,7 @@ pub fn generate_json_feed(site: &BuiltSiteView) -> Option<String> {
     }
 
     let items: Vec<serde_json::Value> = site
-        .pages
-        .iter()
+        .content_pages()
         .filter(|p| !matches!(p.frontmatter.layout.as_deref(), Some("home") | Some("404")))
         .map(|p| {
             let url = crate::util::join_site_url(base_url, &site.config.base, &p.route.route_path);
@@ -121,7 +119,7 @@ pub fn generate_feed_xml(site: &BuiltSiteView) -> Option<String> {
     ));
     xml.push_str(&format!("  <id>{}</id>\n", xml_escape(&home_url)));
 
-    for page in site.pages {
+    for page in site.content_pages() {
         if matches!(
             page.frontmatter.layout.as_deref(),
             Some("home") | Some("404")
@@ -155,8 +153,7 @@ pub fn generate_collection_feed_xml(site: &BuiltSiteView, collection: &str) -> O
     }
 
     let entries: Vec<&PageData> = site
-        .pages
-        .iter()
+        .content_pages()
         .filter(|p| p.collection.as_deref() == Some(collection))
         .collect();
     if entries.is_empty() {

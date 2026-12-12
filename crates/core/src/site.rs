@@ -647,7 +647,7 @@ impl BuiltSite {
 
     /// Search index serialised to JSON.
     pub fn search_index_json(&self) -> Result<String> {
-        let idx = generate_search_index(&self.pages);
+        let idx = generate_search_index(self.as_view().content_pages());
         Ok(serde_json::to_string(&idx)?)
     }
 

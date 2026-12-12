@@ -63,7 +63,7 @@ fn generate_service_worker(site: &BuiltSiteView) -> String {
     site.config.description.hash(&mut revision);
     CSS_CONTENT.hash(&mut revision);
     JS_CONTENT.hash(&mut revision);
-    for page in site.pages {
+    for page in site.content_pages() {
         page.route.route_path.hash(&mut revision);
         page.title.hash(&mut revision);
         page.description.hash(&mut revision);
@@ -78,7 +78,7 @@ fn generate_service_worker(site: &BuiltSiteView) -> String {
     if site.config.pwa.cache_search_index {
         urls.push(with_base(site, "assets/search-index.json"));
     }
-    for page in site.pages {
+    for page in site.content_pages() {
         if page.frontmatter.noindex
             || page.frontmatter.redirect.is_some()
             || page.frontmatter.layout.as_deref() == Some("404")
