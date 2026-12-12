@@ -18,7 +18,13 @@ impl Plugin for RedirectsPlugin {
             } else {
                 to.to_owned()
             };
-            redirect_html(from, &target, site.config.site_url.as_deref())
+            redirect_html(
+                from,
+                to,
+                site.config.site_url.as_deref(),
+                &site.config.base,
+                &target,
+            )
         };
 
         // Collect redirects from frontmatter aliases
@@ -81,14 +87,21 @@ fn alias_to_file_path(alias: &str) -> Option<String> {
     }
 }
 
-fn redirect_html(_from: &str, to: &str, site_url: Option<&str>) -> String {
+fn redirect_html(
+    _from: &str,
+    to: &str,
+    site_url: Option<&str>,
+    base_path: &str,
+    target: &str,
+) -> String {
     let canonical = match site_url {
         Some(base) if to.starts_with('/') && !to.starts_with("//") => {
-            format!("{}{}", base.trim_end_matches('/'), to)
+            crate::util::join_site_url(base, base_path, to)
         }
-        None => to.to_string(),
+        None => target.to_string(),
         Some(_) => to.to_string(),
     };
+    let to = target;
     let to_html = html_escape(to);
     let canonical_html = html_escape(&canonical);
     let to_js = js_string_literal(to);
@@ -133,6 +146,8 @@ mod tests {
             "/old",
             r#"/x" autofocus onfocus="alert(1)</script><script>alert(2)</script>"#,
             None,
+            "/",
+            r#"/x" autofocus onfocus="alert(1)</script><script>alert(2)</script>"#,
         );
 
         assert!(html.contains("&quot; autofocus onfocus=&quot;alert(1)&lt;/script&gt;"));
