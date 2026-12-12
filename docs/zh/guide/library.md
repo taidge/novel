@@ -167,6 +167,12 @@ if let Some(xml) = site.feed_xml() {
 }
 ```
 
+### 检查发布清单
+
+`site.publication_plan().files()` 列出相对输出路径及其所有者，包含保留的元数据路径。用 `owner("guide/index.html")` 查询文件来源，用 `contains_url_path("/guide/")` 检查站内路径。只有显式重定向可以替换页面。重复文件和文件与目录之间的冲突会使构建失败。
+
+每次构建在通知页面观察者之前调用一次 `OutputPlugin::generate_files`。插件根据传入的站点数据生成文件，文件内容保留在内存中，供多次检查和写盘复用。`validate_manifest` 可以在渲染前拒绝整份清单。只有新版本成功安装到目标目录后才会调用 `on_published`，执行 `check_output` 时不会触发。
+
 ## 嵌入到 Web 服务器
 
 以下是一个使用 Axum 的最小示例:

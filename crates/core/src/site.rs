@@ -1,15 +1,16 @@
+mod publication;
 mod validation;
-
 use std::collections::HashMap;
 use std::marker::PhantomData;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use anyhow::Result;
+pub use publication::PublicationPlan;
 use rust_embed::Embed;
 use tracing::info;
 
-use crate::builder::{build_pages, route_to_file_path};
+use crate::builder::build_pages;
 use crate::config::SiteConfig;
 use crate::model::navigation::{NavItem, SidebarItem};
 use crate::model::page::PageData;
@@ -330,14 +331,14 @@ impl<S: Input + 'static> Novel for SiteBuilder<S> {
             sidebar: merged_sidebar,
             sidebar_keys,
             engine,
-            static_assets,
+            plan: PublicationPlan::default(),
             scopes: render_scopes,
             plugins: active_plugins,
             has_redirects,
             list_pages,
             terms_pages,
         }
-        .finish_build()
+        .finish_build(static_assets)
     }
 }
 
@@ -434,7 +435,7 @@ pub struct BuiltSite {
     /// scan over all sidebar keys on every render. (T-PERF-3)
     sidebar_keys: HashMap<String, String>,
     engine: TemplateEngine,
-    static_assets: Vec<assets::StaticAsset>,
+    plan: PublicationPlan,
     plugins: Vec<Box<dyn Plugin>>,
     has_redirects: bool,
     list_pages: Vec<ListPage>,
@@ -443,7 +444,8 @@ pub struct BuiltSite {
 
 impl BuiltSite {
     /// Notify plugins only after every scope is assembled and the full site passes validation.
-    fn finish_build(self) -> Result<Self> {
+    fn finish_build(mut self, assets: Vec<assets::StaticAsset>) -> Result<Self> {
+        self.plan = self.plan_outputs(assets)?;
         let site = self.validate()?;
         for page in &site.pages {
             for plugin in &site.plugins {
@@ -653,7 +655,7 @@ impl BuiltSite {
 
     /// Exercise the renderers, output hooks and asset writers in a disposable
     /// directory. This does not publish or touch the configured destination.
-    /// As with `write_to`, plugins run their normal output callbacks.
+    /// Plugin files were captured during planning. A check never signals publication.
     pub fn check_output(&self) -> Result<()> {
         let scratch = tempfile::tempdir()?;
         self.write_generation(scratch.path(), None)
@@ -669,85 +671,16 @@ impl BuiltSite {
             let previous = build_summary::BuildSummary::read_previous(output);
             self.write_generation(stage, previous.as_ref())
         })?;
+        for plugin in &self.plugins {
+            if let Some(output_plugin) = plugin.output() {
+                output_plugin.on_published(&self.plan, output);
+            }
+        }
         info!("Build complete! Output: {}", output.display());
         Ok(())
     }
 
-    fn write_generation(
-        &self,
-        output_dir: &Path,
-        previous: Option<&build_summary::BuildSummary>,
-    ) -> Result<()> {
-        // Assets (with optional fingerprinting)
-        let assets_dir = output_dir.join("assets");
-        std::fs::create_dir_all(&assets_dir)?;
-
-        let (css_filename, js_filename) = if self.config.asset_fingerprint {
-            let css_hash = &format!("{:08x}", util::fnv1a(CSS_CONTENT.as_bytes()));
-            let js_hash = &format!("{:08x}", util::fnv1a(JS_CONTENT.as_bytes()));
-            let css_name = format!("style.{}.css", css_hash);
-            let js_name = format!("main.{}.js", js_hash);
-            (css_name, js_name)
-        } else {
-            ("style.css".to_string(), "main.js".to_string())
-        };
-
-        util::write_output(
-            &assets_dir.join(&css_filename),
-            CSS_CONTENT,
-            "built-in stylesheet",
-        )?;
-        util::write_output(
-            &assets_dir.join(&js_filename),
-            JS_CONTENT,
-            "built-in JavaScript",
-        )?;
-
-        // Explicit redirects replace the matching page. All other competing
-        // producers (including two different redirect targets) are errors.
-        let mut redirects = std::collections::HashSet::new();
-        if self.has_redirects {
-            for route in self.config.redirects.keys().chain(
-                self.pages
-                    .iter()
-                    .filter(|p| p.frontmatter.redirect.is_some())
-                    .map(|p| &p.route.route_path),
-            ) {
-                redirects.insert(route_to_file_path(output_dir, route)?);
-            }
-        }
-        for page in self.routes() {
-            let out_path = route_to_file_path(output_dir, page.route_path())?;
-            if redirects.contains(&out_path) {
-                continue;
-            }
-            let html = self.render_page(page)?;
-            if let Some(parent) = out_path.parent() {
-                std::fs::create_dir_all(parent)?;
-            }
-            util::write_output(&out_path, html, page.route_path())?;
-            info!("Generated: {}", out_path.display());
-        }
-
-        // 404
-        let html_404 = self.render_404()?;
-        util::write_output(&output_dir.join("404.html"), html_404, "404 page")?;
-
-        // Generate plugin output files
-        let view = self.as_view();
-        for plugin in &self.plugins {
-            let files = crate::plugin::output_files(plugin.as_ref(), &view)?;
-            for (rel_path, contents) in files {
-                let dest = util::safe_join_relative(output_dir, Path::new(&rel_path))?;
-                if let Some(parent) = dest.parent() {
-                    std::fs::create_dir_all(parent)?;
-                }
-                util::write_output(&dest, contents, plugin.name())?;
-                info!("Plugin '{}' generated: {}", plugin.name(), rel_path);
-            }
-        }
-
-        // i18n root redirect
+    fn locale_redirect(&self) -> Result<Option<String>> {
         if let Some(ref i18n) = self.config.i18n {
             let current_prefix = self
                 .config
@@ -795,38 +728,10 @@ window.location.replace(match ? match[1] : {default_locale_json});
                 default_locale_json = default_locale_json,
                 default_locale_html = default_locale_html,
             );
-            util::write_output(
-                &output_dir.join("index.html"),
-                redirect_html,
-                "locale redirect",
-            )?;
+            Ok(Some(redirect_html))
+        } else {
+            Ok(None)
         }
-
-        self.copy_static_assets(output_dir)?;
-        if self.engine.has_manifest(&self.config) {
-            let worker = plugins::pwa::generate_service_worker(&view, output_dir)?;
-            util::write_output(&output_dir.join("service-worker.js"), worker, "pwa")?;
-        }
-
-        // Build summary: walk dist/, count + size everything, print, persist.
-        // Failures here are non-fatal — the build itself already succeeded.
-        // (F3)
-        if output_dir.join(build_summary::META_FILE).exists() {
-            anyhow::bail!(
-                "Conflicting output {} is reserved for the build summary",
-                build_summary::META_FILE
-            );
-        }
-        let summary = build_summary::BuildSummary::collect(output_dir);
-        let block = summary.render(previous);
-        for line in block.lines() {
-            info!("{}", line);
-        }
-        if let Err(e) = summary.write(output_dir) {
-            tracing::debug!("Could not write .novel-build.json: {e}");
-        }
-
-        Ok(())
     }
 
     /// Convenience: write to the configured `output_dir` relative to `project_root`.
@@ -836,22 +741,5 @@ window.location.replace(match ? match[1] : {default_locale_json});
             None => crate::project::output_dir(&self.config, Path::new("."))?,
         };
         self.write_to(dir)
-    }
-
-    /// Copy non-content, non-meta static assets from the docs source.
-    fn copy_static_assets(&self, output_dir: &Path) -> Result<()> {
-        for assets::StaticAsset {
-            file_path,
-            route,
-            data,
-        } in &self.static_assets
-        {
-            let dest = util::safe_join_relative(output_dir, Path::new(route))?;
-            if let Some(parent) = dest.parent() {
-                std::fs::create_dir_all(parent)?;
-            }
-            util::write_output(&dest, data, file_path)?;
-        }
-        Ok(())
     }
 }

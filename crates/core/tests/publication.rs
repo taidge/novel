@@ -57,7 +57,7 @@ impl OutputPlugin for Marker {
 }
 
 #[test]
-fn repeated_builds_keep_their_plugins_and_run_output_hooks_only_on_write() {
+fn repeated_builds_capture_plugin_files_once_per_generation() {
     let project = tempfile::tempdir().unwrap();
     let docs = project.path().join("docs");
     fs::create_dir(&docs).unwrap();
@@ -74,7 +74,7 @@ fn repeated_builds_keep_their_plugins_and_run_output_hooks_only_on_write() {
         .plugins
         .insert("marker".into(), Value::from("second"));
     let second = novel.build().unwrap();
-    assert_eq!(writes.load(Ordering::SeqCst), 0);
+    assert_eq!(writes.load(Ordering::SeqCst), 2);
     assert_eq!(first.config().title, "Novel edition");
     assert_eq!(second.config().title, "Novel edition");
     assert!(first.page("/").unwrap().content_html.contains("first"));

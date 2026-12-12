@@ -167,6 +167,12 @@ if let Some(xml) = site.feed_xml() {
 }
 ```
 
+### Inspecting a publication
+
+`site.publication_plan().files()` iterates over relative destinations and their owners, including reserved metadata. Use `owner("guide/index.html")` to inspect a file or `contains_url_path("/guide/")` to check a site-relative path. Only an explicit redirect can replace a page. Duplicate files and file/directory conflicts fail the build.
+
+`OutputPlugin::generate_files` runs once during the build, before page observers. Use the supplied site view to produce bytes. They stay in memory for repeated checks and writes. `validate_manifest` can reject the complete plan before rendering. `on_published` runs only after a successful installation, never during `check_output`.
+
 ## Embedding in a Web Server
 
 Here is a minimal example using Axum:
