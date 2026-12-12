@@ -61,7 +61,7 @@ enum Commands {
         #[arg(default_value = "my-docs")]
         name: String,
     },
-    /// Check the site for issues (dead links, missing descriptions, orphan pages)
+    /// Check links, descriptions, sidebar membership and generated output without publishing
     Check,
     /// Delete the output directory
     Clean,
