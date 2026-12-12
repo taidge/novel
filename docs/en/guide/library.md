@@ -115,16 +115,17 @@ Calling `.build()` returns a `BuiltSite` which holds all processed pages and can
 ```rust
 let site = DirNovel::new("docs").build()?;
 
-// iterate all pages
-for page in site.pages() {
-    println!("{}: {}", page.route.route_path, page.title);
+for page in site.routes() {
+    println!("{}: {}", page.route_path(), page.title());
 }
 
-// look up a specific page
+// content lookup
 if let Some(page) = site.page("/guide/intro") {
     println!("Found: {}", page.title);
 }
 ```
+
+Use `routes()` and `route(path)` for content pages, paginated lists and taxonomy overviews. Pass the site-relative path, including the locale and version when present, without the deployment base. `pages()` and `page(path)` expose content documents only. Page lookup precedes publication overrides such as redirects.
 
 ### Render individual pages
 
@@ -132,8 +133,10 @@ if let Some(page) = site.page("/guide/intro") {
 let site = DirNovel::new("docs").build()?;
 
 // render one page to a full HTML string
-let page = site.page("/guide/intro").unwrap();
-let html = site.render_page(page)?;
+if let Some(page) = site.route("/posts/") {
+    let html = site.render_page(page)?;
+    println!("{}", html);
+}
 
 // render the 404 page
 let not_found_html = site.render_404()?;
@@ -185,7 +188,7 @@ async fn main() {
     let app = Router::new()
         .route("/docs/{*path}", get(move |Path(path): Path<String>| {
             let route = format!("/{}", path);
-            let html = site.page(&route)
+            let html = site.route(&route)
                 .and_then(|p| site.render_page(p).ok())
                 .unwrap_or_else(|| site.render_404().unwrap());
             async move { Html(html) }

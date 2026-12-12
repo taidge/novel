@@ -61,6 +61,9 @@ mod typst_processor;
 mod util;
 
 #[cfg(feature = "engine")]
+pub use post_process::{ListPage, TermsPage};
+#[cfg(feature = "engine")]
 pub use site::{
-    BuiltSite, CSS_CONTENT, DirNovel, EmbedNovel, JS_CONTENT, Novel, SiteBuilder, clean_output,
+    BuiltSite, CSS_CONTENT, DirNovel, EmbedNovel, JS_CONTENT, Novel, SiteBuilder, SitePage,
+    clean_output,
 };
