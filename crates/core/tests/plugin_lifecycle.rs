@@ -6,7 +6,10 @@ use std::sync::{Arc, Mutex};
 
 use novel_core::model::navigation::SidebarItem;
 use novel_core::model::page::PageData;
-use novel_core::plugin::{PageInputs, ParsedPage, Plugin, VirtualPage};
+use novel_core::plugin::{
+    ContentPlugin, PageInputs, PageObserver, ParsedPage, Plugin, PluginResult, ScopeInputs,
+    VirtualPage,
+};
 use novel_core::{DirNovel, Novel};
 
 #[derive(Default, Clone)]
@@ -18,13 +21,23 @@ impl Plugin for RecordPages {
     fn name(&self) -> &str {
         "record-pages"
     }
-
-    fn transform_html(&self, page: &ParsedPage) -> Option<String> {
-        (page.route.route_path == "/guide/one")
-            .then(|| format!("{}<p>Transformed source</p>", page.content_html))
+    fn content(&self) -> Option<&dyn ContentPlugin> {
+        Some(self)
     }
-
-    fn generate_pages(&self, input: &PageInputs<'_>) -> Vec<VirtualPage> {
+    fn observer(&self) -> Option<&dyn PageObserver> {
+        Some(self)
+    }
+}
+impl ContentPlugin for RecordPages {
+    fn transform_html(
+        &self,
+        page: &ParsedPage,
+        _: ScopeInputs<'_>,
+    ) -> PluginResult<Option<String>> {
+        Ok((page.route.route_path == "/guide/one")
+            .then(|| format!("{}<p>Transformed source</p>", page.content_html)))
+    }
+    fn generate_pages(&self, input: &PageInputs<'_>) -> PluginResult<Vec<VirtualPage>> {
         assert_eq!(input.pages.len(), 2);
         let source = input
             .pages
@@ -37,11 +50,13 @@ impl Plugin for RecordPages {
         let mut draft = VirtualPage::new("/guide/draft", "Virtual draft", "");
         draft.frontmatter.draft = true;
         let hidden = VirtualPage::new("/private/hidden", "Hidden collection page", "");
-        vec![page, draft, hidden]
+        Ok(vec![page, draft, hidden])
     }
-
-    fn on_page_built(&self, page: &PageData) {
+}
+impl PageObserver for RecordPages {
+    fn on_page_built(&self, page: &PageData) -> PluginResult<()> {
         self.built.lock().unwrap().push(page.clone());
+        Ok(())
     }
 }
 
@@ -153,13 +168,22 @@ impl Plugin for ConflictingPage {
     fn name(&self) -> &str {
         "conflicting-page"
     }
-
-    fn generate_pages(&self, _: &PageInputs<'_>) -> Vec<VirtualPage> {
-        vec![VirtualPage::new("/guide", "Generated guide", "")]
+    fn content(&self) -> Option<&dyn ContentPlugin> {
+        Some(self)
     }
-
-    fn on_page_built(&self, page: &PageData) {
+    fn observer(&self) -> Option<&dyn PageObserver> {
+        Some(self)
+    }
+}
+impl ContentPlugin for ConflictingPage {
+    fn generate_pages(&self, _: &PageInputs<'_>) -> PluginResult<Vec<VirtualPage>> {
+        Ok(vec![VirtualPage::new("/guide", "Generated guide", "")])
+    }
+}
+impl PageObserver for ConflictingPage {
+    fn on_page_built(&self, page: &PageData) -> PluginResult<()> {
         self.0.lock().unwrap().push(page.title.clone());
+        Ok(())
     }
 }
 

@@ -12,11 +12,20 @@ impl Plugin for SitemapPlugin {
         &[crate::plugin::SiteOutput::Sitemap]
     }
 
-    fn on_build_complete(&self, site: &BuiltSiteView) -> Vec<(String, Vec<u8>)> {
-        match generate_sitemap_xml(site) {
+    fn output(&self) -> Option<&dyn crate::plugin::OutputPlugin> {
+        Some(self)
+    }
+}
+
+impl crate::plugin::OutputPlugin for SitemapPlugin {
+    fn generate_files(
+        &self,
+        site: &BuiltSiteView<'_>,
+    ) -> anyhow::Result<crate::plugin::OutputFiles> {
+        Ok(match generate_sitemap_xml(site) {
             Some(xml) => vec![("sitemap.xml".to_string(), xml.into_bytes())],
             None => vec![],
-        }
+        })
     }
 }
 

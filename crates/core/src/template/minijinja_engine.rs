@@ -163,7 +163,15 @@ impl MiniJinjaRenderer {
         });
 
         for plugin in plugins {
-            plugin.register_template_helpers(&mut env);
+            if let Some(hook) = plugin.template() {
+                crate::plugin::invoke(
+                    plugin.as_ref(),
+                    crate::plugin::PluginStage::Template,
+                    None,
+                    None,
+                    hook.register(&mut env),
+                )?;
+            }
         }
 
         Ok(Self { env })

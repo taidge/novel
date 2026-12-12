@@ -16,12 +16,22 @@ impl Plugin for MarkdownMirrorPlugin {
         &[crate::plugin::SiteOutput::Markdown]
     }
 
-    fn on_build_complete(&self, site: &BuiltSiteView) -> Vec<(String, Vec<u8>)> {
+    fn output(&self) -> Option<&dyn crate::plugin::OutputPlugin> {
+        Some(self)
+    }
+}
+
+impl crate::plugin::OutputPlugin for MarkdownMirrorPlugin {
+    fn generate_files(
+        &self,
+        site: &BuiltSiteView<'_>,
+    ) -> anyhow::Result<crate::plugin::OutputFiles> {
         if !site.config.markdown_mirror.enabled {
-            return vec![];
+            return Ok(vec![]);
         }
 
-        site.content_pages()
+        Ok(site
+            .content_pages()
             .filter(|page| is_public_page(page))
             .map(|page| {
                 let body = markdown_for_page(site, page);
@@ -30,7 +40,7 @@ impl Plugin for MarkdownMirrorPlugin {
                     body.into_bytes(),
                 )
             })
-            .collect()
+            .collect())
     }
 }
 

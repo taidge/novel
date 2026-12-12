@@ -1,22 +1,4 @@
 //! Structured error type for Novel operations.
-//!
-//! # Status
-//!
-//! Migration from blanket `anyhow::Result<T>` to a structured error type
-//! is **in progress**. The first surface to use `NovelError` is the
-//! template engine layer (see `template/mod.rs`); other modules will be
-//! migrated incrementally.
-//!
-//! At the public boundary ([`crate::BuiltSite::render_page`] and friends),
-//! `NovelError` is converted back to `anyhow::Error` automatically via
-//! anyhow's blanket `impl<E: std::error::Error + Send + Sync + 'static>
-//! From<E>` — so callers using `?` see no behavioural change.
-//!
-//! Do **not** add new variants speculatively — the existing six categories
-//! cover what's actually thrown today. If a new category is needed, prefer
-//! reusing [`NovelError::Build`] (a generic `String` bucket) over
-//! introducing more shapes.
-
 #[derive(Debug, thiserror::Error)]
 pub enum NovelError {
     #[error("Config: {0}")]
@@ -39,9 +21,18 @@ pub enum NovelError {
     #[error("I/O: {source}")]
     Io { source: std::io::Error },
 
-    #[allow(dead_code)]
-    #[error("Plugin '{plugin}': {message}")]
-    Plugin { plugin: String, message: String },
+    #[error(
+        "Plugin '{plugin}' at {stage:?} (locale={locale:?}, version={version:?}, key={source_key:?}): {source}"
+    )]
+    Plugin {
+        plugin: String,
+        stage: crate::plugin::PluginStage,
+        locale: Option<String>,
+        version: Option<String>,
+        source_key: Option<String>,
+        #[source]
+        source: anyhow::Error,
+    },
 
     #[allow(dead_code)]
     #[error("Build: {0}")]
