@@ -14,16 +14,23 @@ fn project() -> tempfile::TempDir {
 #[test]
 fn build_and_clean_preserve_unmanaged_files_and_known_inputs() {
     let root = project();
+    for path in ["styles/input.css", "scss/main.scss"] {
+        let input = root.path().join(path);
+        fs::create_dir_all(input.parent().unwrap()).unwrap();
+        fs::write(input, "body { color: blue; }").unwrap();
+    }
     for dir in ["existing", "templates", "theme", "styles", "scss"] {
         let mut builder = DirNovel::load(root.path()).unwrap().output_dir(dir);
         let target = root.path().join(dir);
-        fs::create_dir(&target).unwrap();
+        fs::create_dir_all(&target).unwrap();
         let sentinel = target.join("doc.html");
         fs::write(&sentinel, "sentinel").unwrap();
         let config = builder.config_mut();
         config.theme.pack = Some("theme".into());
         config.theme.custom_css = Some("styles/input.css".into());
-        config.sass.entries = vec![vec!["scss/main.scss".into(), "main.css".into()]];
+        if cfg!(feature = "sass") {
+            config.sass.entries = vec![vec!["scss/main.scss".into(), "main.css".into()]];
+        }
         let site = builder.build().unwrap();
         assert!(site.write_to_default_output().is_err());
         assert!(site.write_to(&target).is_err());
