@@ -8,7 +8,11 @@ use tracing::{info, warn};
 pub fn run_check(project_root: &Path) -> Result<()> {
     info!("Checking site...");
 
-    let site = crate::load_cli_site(project_root)?.build()?;
+    let mut builder = crate::load_cli_site(project_root)?;
+    // Collect broken links alongside all other check diagnostics, even when
+    // a production build would stop immediately on the first category.
+    builder.config_mut().markdown.check_dead_links = false;
+    let site = builder.build()?;
     let missing = site.dead_links();
     let mut errors = missing.len();
     for reference in missing {
@@ -24,7 +28,7 @@ pub fn run_check(project_root: &Path) -> Result<()> {
         }
     }
 
-    // Check for orphan pages (not in any sidebar)
+    // Sidebar membership is distinct from graph reachability.
     let mut sidebar_links = HashSet::new();
     for items in site.sidebar().values() {
         collect_sidebar_links(items, &mut sidebar_links);
@@ -42,11 +46,20 @@ pub fn run_check(project_root: &Path) -> Result<()> {
         }
         if !sidebar_links.contains(page.route.route_path.as_str()) {
             warn!(
-                "Orphan page (not in sidebar): {} ({})",
+                "Page missing from sidebar: {} ({})",
                 page.route.route_path, page.route.relative_path
             );
             errors += 1;
         }
+    }
+
+    if let Err(error) = novel_core::project::output_dir(site.config(), project_root) {
+        warn!("Invalid output directory: {error:#}");
+        errors += 1;
+    }
+    if let Err(error) = site.check_output() {
+        warn!("Cannot generate site: {error:#}");
+        errors += 1;
     }
 
     if errors > 0 {
