@@ -27,7 +27,12 @@ impl super::BuiltSite {
                 );
             }
         }
-        for (file, route) in &self.static_assets {
+        for crate::assets::StaticAsset {
+            file_path: file,
+            route,
+            ..
+        } in &self.static_assets
+        {
             if let Some(owner) = owners.insert(Path::new(route).to_path_buf(), file) {
                 anyhow::bail!("Conflicting output {route} for '{owner}' and static asset '{file}'");
             }
@@ -68,7 +73,7 @@ impl super::BuiltSite {
         let assets: HashSet<String> = self
             .static_assets
             .iter()
-            .map(|(_, path)| format!("/{path}"))
+            .map(|asset| format!("/{}", asset.route))
             .collect();
         let base = crate::util::join_base_path(&self.config.base, "/");
         let base = base.trim_end_matches('/');

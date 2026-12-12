@@ -19,15 +19,13 @@ pub use search_index::SearchIndexPlugin;
 pub use sitemap::SitemapPlugin;
 
 /// Output plugins enabled by the CLI. Builders register these only on request.
-pub(crate) fn standard_plugins() -> [Box<dyn crate::plugin::Plugin>; 8] {
-    [
-        Box::new(SitemapPlugin),
-        Box::new(FeedPlugin),
-        Box::new(SearchIndexPlugin),
-        Box::new(LlmsTxtPlugin),
-        Box::new(MarkdownMirrorPlugin),
-        Box::new(PwaPlugin),
-        Box::new(RobotsPlugin),
-        Box::new(RedirectsPlugin),
-    ]
+pub(crate) fn register_standard(registry: &mut crate::plugin::PluginRegistry) {
+    registry.register(|| SitemapPlugin);
+    registry.register(|| FeedPlugin);
+    registry.register(|| SearchIndexPlugin);
+    registry.register(|| LlmsTxtPlugin);
+    registry.register(|| MarkdownMirrorPlugin);
+    registry.register(|| PwaPlugin);
+    registry.register(|| RobotsPlugin);
+    registry.register(|| RedirectsPlugin);
 }

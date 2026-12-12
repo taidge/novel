@@ -14,6 +14,7 @@ pub struct ParsedPage {
     pub toc: Vec<TocItem>,
     pub frontmatter: FrontMatter,
     pub summary_html: Option<String>,
+    pub(crate) markdown_source: Option<std::sync::Arc<str>>,
 }
 
 impl ParsedPage {
@@ -26,6 +27,7 @@ impl ParsedPage {
             title: self.title,
             description: self.description,
             content_html: self.content_html,
+            markdown_source: self.markdown_source,
             toc: self.toc,
             published_at: self.frontmatter.published_at.clone(),
             frontmatter: self.frontmatter,
@@ -107,6 +109,7 @@ impl VirtualPage {
                 locale: None,
             },
             content_html: self.content_html,
+            markdown_source: None,
             toc: self.toc,
             frontmatter: self.frontmatter,
             summary_html: self.summary_html,

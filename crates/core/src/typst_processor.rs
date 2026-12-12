@@ -78,6 +78,7 @@ impl TypstProcessor {
         let description = frontmatter.description.clone().unwrap_or_default();
 
         Ok(ParsedPage {
+            markdown_source: None,
             route,
             title,
             description,
