@@ -253,6 +253,9 @@ pub(crate) fn build_pages(
         let nav_snapshot = nav.clone();
         let sidebar_snapshot = sidebar.clone();
         let view = BuiltSiteView {
+            has_redirects: plugins
+                .iter()
+                .any(|p| p.outputs().contains(&crate::plugin::SiteOutput::Redirects)),
             config,
             pages: &pages,
             nav: &nav_snapshot,

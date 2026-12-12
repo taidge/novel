@@ -52,6 +52,7 @@ impl PluginSet {
 
 /// Borrowed site data for navigation and output hooks. Navigation hooks run per scope.
 pub struct BuiltSiteView<'a> {
+    pub has_redirects: bool,
     pub config: &'a SiteConfig,
     pub pages: &'a [PageData],
     pub nav: &'a [NavItem],
@@ -81,8 +82,9 @@ impl BuiltSiteView<'_> {
             .map(|path| path.trim_matches('/'))
             .collect();
         self.pages.iter().filter(move |page| {
-            page.frontmatter.redirect.is_none()
-                && !redirected.contains(page.route.route_path.trim_matches('/'))
+            !self.has_redirects
+                || (page.frontmatter.redirect.is_none()
+                    && !redirected.contains(page.route.route_path.trim_matches('/')))
         })
     }
 }
