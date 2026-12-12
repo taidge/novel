@@ -20,7 +20,7 @@ fn navigation_edit_links_aliases_and_feed_use_the_right_namespace() {
         root.join("novel.toml"),
         r#"
 base = "/manual/"
-site_url = "https://example.org"
+site_url = "https://example.org/manual"
 [pagination]
 first_page_in_root = false
 [theme]
@@ -57,4 +57,20 @@ name = "English"
     );
     assert!(read("en/old/index.html").contains("https://example.org/manual/en/posts/a"));
     assert!(read("en/posts/feed.xml").contains("https://example.org/manual/en/posts/page/1/"));
+}
+
+#[test]
+fn generated_navigation_items_are_local_even_when_the_folder_is_a_locale() {
+    let root = tempfile::tempdir().unwrap();
+    fs::create_dir_all(root.path().join("docs/en/en")).unwrap();
+    fs::write(root.path().join("docs/en/index.md"), "# Home").unwrap();
+    fs::write(root.path().join("docs/en/en/topic.md"), "# Topic").unwrap();
+    fs::write(
+        root.path().join("novel.toml"),
+        "[i18n]\ndefault_locale='en'\n[[i18n.locales]]\ncode='en'\nname='English'\ndir='en'",
+    )
+    .unwrap();
+    let site = DirNovel::load(root.path()).unwrap().build().unwrap();
+    assert_eq!(site.nav()[0].url, "/en/en/topic");
+    assert!(site.dead_links().is_empty());
 }

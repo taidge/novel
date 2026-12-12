@@ -311,9 +311,24 @@ pub(crate) fn apply_scope(
     known_prefixes: &[String],
 ) {
     let prefix = &scope.prefix;
-    result.nav = prefix_nav_items(std::mem::take(&mut result.nav), prefix, known_prefixes);
-    result.sidebar =
-        prefix_sidebar_map(std::mem::take(&mut result.sidebar), prefix, known_prefixes);
+    result.nav = prefix_nav_items(
+        std::mem::take(&mut result.nav),
+        prefix,
+        if scope.config.theme.nav.is_empty() {
+            &[]
+        } else {
+            known_prefixes
+        },
+    );
+    result.sidebar = prefix_sidebar_map(
+        std::mem::take(&mut result.sidebar),
+        prefix,
+        if scope.config.theme.sidebar.is_empty() {
+            &[]
+        } else {
+            known_prefixes
+        },
+    );
     for page in &mut result.pages {
         page.route.version = scope.version.map(|v| v.code.clone());
         page.route.locale = scope.locale.map(|l| l.code.clone());
