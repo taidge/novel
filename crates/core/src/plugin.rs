@@ -2,9 +2,11 @@ mod page;
 use std::collections::HashMap;
 use std::path::Path;
 
+pub use anyhow::Result as PluginResult;
 pub use page::{PageInputs, ParsedPage, VirtualPage};
 
 use crate::config::SiteConfig;
+use crate::error::{NovelError, NovelResult};
 use crate::model::navigation::{NavItem, SidebarItem};
 use crate::model::page::PageData;
 
@@ -21,20 +23,64 @@ impl PluginRegistry {
         self.factories.push(Box::new(move || Box::new(make())));
     }
 
-    pub fn prepare_build(&self, config: &mut SiteConfig) -> Vec<Box<dyn Plugin>> {
+    pub fn prepare_build(&self, config: &mut SiteConfig) -> NovelResult<Vec<Box<dyn Plugin>>> {
         let mut plugins: Vec<_> = self.factories.iter().map(|make| make()).collect();
-        for plugin in &plugins {
-            plugin.on_config(config);
-        }
         for plugin in &mut plugins {
-            plugin.configure(config.plugins.get(plugin.name()));
+            let result = plugin.on_site(config);
+            invoke(plugin.as_ref(), PluginStage::Site, None, None, result)?;
         }
-        plugins
+        Ok(plugins)
     }
+}
+
+/// Identifies one scope for both storage adapters. Keys use slash separators.
+#[derive(Clone, Copy, Debug)]
+pub struct ScopeInputs<'a> {
+    pub locale: Option<&'a str>,
+    pub version: Option<&'a str>,
+    pub source_prefix: &'a str,
+}
+
+impl ScopeInputs<'_> {
+    /// Resolve a scope-relative source path into its full input key.
+    pub fn source_key(&self, relative: &str) -> String {
+        format!("{}{relative}", self.source_prefix)
+    }
+}
+
+#[derive(Debug, Clone, Copy, Eq, PartialEq)]
+pub enum PluginStage {
+    Site,
+    Scope,
+    Markdown,
+    Html,
+    GeneratePages,
+    Navigation,
+    Template,
+    PageBuilt,
+    Output,
+}
+
+pub(crate) fn invoke<T>(
+    plugin: &dyn Plugin,
+    stage: PluginStage,
+    scope: Option<&ScopeInputs<'_>>,
+    source_key: Option<&str>,
+    result: anyhow::Result<T>,
+) -> NovelResult<T> {
+    result.map_err(|source| NovelError::Plugin {
+        plugin: plugin.name().into(),
+        stage,
+        version: scope.and_then(|s| s.version).map(str::to_owned),
+        locale: scope.and_then(|s| s.locale).map(str::to_owned),
+        source_key: source_key.map(str::to_owned),
+        source,
+    })
 }
 
 /// Visible pages and configuration for a single scope, before URL prefixing.
 pub struct NavigationInputs<'a> {
+    pub scope: ScopeInputs<'a>,
     pub pages: &'a [PageData],
     pub config: &'a SiteConfig,
     pub project_root: Option<&'a Path>,
@@ -89,70 +135,108 @@ impl BuiltSiteView<'_> {
     }
 }
 
-/// Extension point for Novel's build pipeline.
-///
-/// Implement this trait to hook into configuration, markdown/HTML transforms,
-/// post-build file generation, and template helper registration.
+/// A plugin is constructed once per site. Opt into stages by returning
+/// the corresponding implementation, usually Some(self).
 pub trait Plugin: Send + Sync {
-    /// Human-readable name (used in error messages, logging, etc.).
     fn name(&self) -> &str;
-
-    /// Declare optional site features supplied by this plugin.
     fn outputs(&self) -> &'static [SiteOutput] {
         &[]
     }
 
-    /// Called before the build starts — mutate the site config if needed.
-    fn on_config(&self, _config: &mut SiteConfig) {}
-
-    /// Configure the plugin from the `[plugins.<name>]` section in config.
-    fn configure(&mut self, _value: Option<&serde_json::Value>) {}
-
-    /// Called before any pages are processed.
-    fn on_pre_build(&self, _config: &SiteConfig) {}
-
-    /// Transform raw markdown before it is parsed.
-    fn transform_markdown(&self, markdown: String, _path: &Path) -> String {
-        markdown
+    /// Runs once before scopes are derived. Read settings from config.plugins.
+    fn on_site(&mut self, _config: &mut SiteConfig) -> anyhow::Result<()> {
+        Ok(())
     }
-
-    /// Replace the body HTML of a parsed source page. Each plugin sees previous replacements.
-    /// Returning `None` keeps the current body. Markdown and Typst both use this hook.
-    fn transform_html(&self, _page: &ParsedPage) -> Option<String> {
+    fn content(&self) -> Option<&dyn ContentPlugin> {
         None
     }
-
-    /// Observe each published content page, including virtual pages, once after site validation.
-    /// Navigation, translations and version links have been resolved at this point.
-    fn on_page_built(&self, _page: &PageData) {}
-
-    /// Return `Some(self)` to opt into scope-local navigation edits.
     fn navigation(&self) -> Option<&dyn NavigationHook> {
         None
     }
-
-    /// Supply extra content pages for the current scope before navigation is derived.
-    /// All plugins see the same visible source pages. Virtual pages follow publication rules.
-    fn generate_pages(&self, _input: &PageInputs) -> Vec<VirtualPage> {
-        vec![]
+    fn observer(&self) -> Option<&dyn PageObserver> {
+        None
     }
-
-    /// Generate additional output files after the build completes.
-    ///
-    /// Returns a list of `(relative_path, contents)` pairs that will be
-    /// written into the output directory.
-    fn on_build_complete(&self, _site: &BuiltSiteView) -> Vec<(String, Vec<u8>)> {
-        vec![]
+    fn output(&self) -> Option<&dyn OutputPlugin> {
+        None
     }
+    fn template(&self) -> Option<&dyn crate::template::MiniJinjaHook> {
+        None
+    }
+}
 
-    /// Register helpers on the built-in MiniJinja renderer during initialization.
-    /// Other renderers configure their own template backends.
-    fn register_template_helpers(&self, _env: &mut minijinja::Environment<'static>) {}
-
-    /// Return custom container directives provided by this plugin.
+/// Scope-local content processing. Source transforms may run concurrently.
+pub trait ContentPlugin: Send + Sync {
+    fn on_scope(&self, _scope: ScopeInputs<'_>, _config: &SiteConfig) -> anyhow::Result<()> {
+        Ok(())
+    }
+    fn transform_markdown(
+        &self,
+        markdown: String,
+        _source_key: &str,
+        _scope: ScopeInputs<'_>,
+    ) -> anyhow::Result<String> {
+        Ok(markdown)
+    }
+    fn transform_html(
+        &self,
+        _page: &ParsedPage,
+        _scope: ScopeInputs<'_>,
+    ) -> anyhow::Result<Option<String>> {
+        Ok(None)
+    }
+    fn generate_pages(&self, _input: &PageInputs<'_>) -> anyhow::Result<Vec<VirtualPage>> {
+        Ok(vec![])
+    }
     fn container_directives(&self) -> Vec<Box<dyn ContainerDirective>> {
         vec![]
     }
+}
+
+/// Observes validation of a page, before publication.
+pub trait PageObserver: Send + Sync {
+    fn on_page_built(&self, page: &PageData) -> anyhow::Result<()>;
+}
+
+pub type OutputFiles = Vec<(String, Vec<u8>)>;
+
+/// Provide relative output paths and bytes. Return an empty collection to skip output.
+pub trait OutputPlugin: Send + Sync {
+    fn generate_files(&self, site: &BuiltSiteView<'_>) -> anyhow::Result<OutputFiles>;
+}
+
+pub(crate) fn output_files(
+    plugin: &dyn Plugin,
+    view: &BuiltSiteView<'_>,
+) -> NovelResult<OutputFiles> {
+    let Some(output) = plugin.output() else {
+        return Ok(Vec::new());
+    };
+    invoke(
+        plugin,
+        PluginStage::Output,
+        None,
+        None,
+        output.generate_files(view),
+    )
+}
+
+pub(crate) fn notify_page(plugin: &dyn Plugin, page: &PageData) -> NovelResult<()> {
+    let Some(observer) = plugin.observer() else {
+        return Ok(());
+    };
+    let route = &page.route;
+    let scope = ScopeInputs {
+        locale: route.locale.as_deref(),
+        version: route.version.as_deref(),
+        source_prefix: "",
+    };
+    invoke(
+        plugin,
+        PluginStage::PageBuilt,
+        Some(&scope),
+        (!route.relative_path.is_empty()).then_some(route.relative_path.as_str()),
+        observer.on_page_built(page),
+    )
 }
 
 /// A custom container directive that plugins can provide.

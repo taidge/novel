@@ -1,11 +1,13 @@
 #![cfg(feature = "engine")]
 
 use std::fs;
-use std::path::Path;
 use std::sync::Mutex;
 
 use novel_core::model::page::PageData;
-use novel_core::plugin::{BuiltSiteView, Plugin};
+use novel_core::plugin::{
+    BuiltSiteView, ContentPlugin, OutputFiles, OutputPlugin, PageObserver, Plugin, PluginResult,
+    ScopeInputs,
+};
 use novel_core::{DirNovel, Novel};
 
 #[derive(Default)]
@@ -15,20 +17,38 @@ impl Plugin for LastTitle {
     fn name(&self) -> &str {
         "last-title"
     }
-
-    fn transform_markdown(&self, markdown: String, _: &Path) -> String {
-        format!("{markdown}\n\nTransformed body")
+    fn content(&self) -> Option<&dyn ContentPlugin> {
+        Some(self)
     }
-
-    fn on_page_built(&self, page: &PageData) {
+    fn observer(&self) -> Option<&dyn PageObserver> {
+        Some(self)
+    }
+    fn output(&self) -> Option<&dyn OutputPlugin> {
+        Some(self)
+    }
+}
+impl ContentPlugin for LastTitle {
+    fn transform_markdown(
+        &self,
+        markdown: String,
+        _: &str,
+        _: ScopeInputs<'_>,
+    ) -> PluginResult<String> {
+        Ok(format!("{markdown}\n\nTransformed body"))
+    }
+}
+impl PageObserver for LastTitle {
+    fn on_page_built(&self, page: &PageData) -> PluginResult<()> {
         *self.0.lock().unwrap() = page.title.clone();
+        Ok(())
     }
-
-    fn on_build_complete(&self, _: &BuiltSiteView<'_>) -> Vec<(String, Vec<u8>)> {
-        vec![(
+}
+impl OutputPlugin for LastTitle {
+    fn generate_files(&self, _: &BuiltSiteView<'_>) -> PluginResult<OutputFiles> {
+        Ok(vec![(
             "title.txt".into(),
             self.0.lock().unwrap().as_bytes().to_vec(),
-        )]
+        )])
     }
 }
 

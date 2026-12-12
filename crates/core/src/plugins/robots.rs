@@ -7,7 +7,16 @@ impl Plugin for RobotsPlugin {
         "robots"
     }
 
-    fn on_build_complete(&self, site: &BuiltSiteView) -> Vec<(String, Vec<u8>)> {
+    fn output(&self) -> Option<&dyn crate::plugin::OutputPlugin> {
+        Some(self)
+    }
+}
+
+impl crate::plugin::OutputPlugin for RobotsPlugin {
+    fn generate_files(
+        &self,
+        site: &BuiltSiteView<'_>,
+    ) -> anyhow::Result<crate::plugin::OutputFiles> {
         let mut content = String::from("User-agent: *\nAllow: /\n");
         if let Some(ref site_url) = site.config.site_url {
             let sanitized = site_url.replace(['\r', '\n'], "");
@@ -15,6 +24,6 @@ impl Plugin for RobotsPlugin {
                 crate::util::join_site_url(&sanitized, &site.config.base, "/sitemap.xml");
             content.push_str(&format!("Sitemap: {sitemap_url}\n"));
         }
-        vec![("robots.txt".to_string(), content.into_bytes())]
+        Ok(vec![("robots.txt".to_string(), content.into_bytes())])
     }
 }

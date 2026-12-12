@@ -12,14 +12,23 @@ impl Plugin for LlmsTxtPlugin {
         "llms_txt"
     }
 
-    fn on_build_complete(&self, site: &BuiltSiteView) -> Vec<(String, Vec<u8>)> {
+    fn output(&self) -> Option<&dyn crate::plugin::OutputPlugin> {
+        Some(self)
+    }
+}
+
+impl crate::plugin::OutputPlugin for LlmsTxtPlugin {
+    fn generate_files(
+        &self,
+        site: &BuiltSiteView<'_>,
+    ) -> anyhow::Result<crate::plugin::OutputFiles> {
         let llms_txt = generate_llms_txt(site).into_bytes();
         let llms_full_txt = generate_llms_full_txt(site).into_bytes();
 
-        vec![
+        Ok(vec![
             ("llms.txt".to_string(), llms_txt),
             ("llms-full.txt".to_string(), llms_full_txt),
-        ]
+        ])
     }
 }
 
@@ -364,7 +373,7 @@ mod tests {
             project_root: None,
         };
 
-        let outputs = LlmsTxtPlugin.on_build_complete(&site);
+        let outputs = crate::plugin::output_files(&LlmsTxtPlugin, &site).unwrap();
         let names: Vec<&str> = outputs.iter().map(|(name, _)| name.as_str()).collect();
 
         assert_eq!(names, vec!["llms.txt", "llms-full.txt"]);

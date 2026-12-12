@@ -48,6 +48,7 @@ impl ParsedPage {
 
 /// Inputs to virtual page generation for one locale/version scope.
 pub struct PageInputs<'a> {
+    pub scope: super::ScopeInputs<'a>,
     pub config: &'a SiteConfig,
     pub pages: &'a [ParsedPage],
     pub project_root: Option<&'a Path>,

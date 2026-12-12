@@ -4,12 +4,13 @@ use std::path::Path;
 use rayon::prelude::*;
 use tracing::info;
 
-use crate::config::SiteConfig;
 use crate::error::{NovelError, NovelResult};
 use crate::markdown::MarkdownProcessor;
 use crate::model::navigation::{NavItem, PageLink, SidebarItem};
 use crate::model::page::PageData;
-use crate::plugin::{NavigationInputs, PageInputs, ParsedPage, Plugin};
+use crate::plugin::{
+    NavigationInputs, PageInputs, ParsedPage, Plugin, PluginStage, ScopeInputs, invoke,
+};
 use crate::post_process::{ListPage, TermsPage, generated_pages};
 use crate::routing::scan_routes;
 use crate::sidebar::{generate_nav, generate_sidebar};
@@ -33,20 +34,33 @@ pub(crate) struct BuildResult {
 /// resolution) and `None` for embed-backed builds.
 pub(crate) fn build_pages(
     source: &DocsSource<'_>,
-    config: &SiteConfig,
+    build_scope: &crate::scope::BuildScope<'_>,
     project_root: Option<&Path>,
     source_root: Option<&Path>,
     plugins: &[Box<dyn Plugin>],
 ) -> NovelResult<BuildResult> {
-    // Plugin: on_pre_build
-    for p in plugins {
-        p.on_pre_build(config);
-    }
-
-    // Collect custom container directives from all plugins
-    let custom_directives: Vec<_> = plugins
+    let config = &build_scope.config;
+    let scope = ScopeInputs {
+        version: build_scope.version.map(|v| v.code.as_str()),
+        locale: build_scope.locale.map(|l| l.code.as_str()),
+        source_prefix: &source.prefix,
+    };
+    let content_plugins: Vec<_> = plugins
         .iter()
-        .flat_map(|p| p.container_directives())
+        .filter_map(|p| p.content().map(|hook| (p.as_ref(), hook)))
+        .collect();
+    for &(plugin, hook) in &content_plugins {
+        invoke(
+            plugin,
+            PluginStage::Scope,
+            Some(&scope),
+            None,
+            hook.on_scope(scope, config),
+        )?;
+    }
+    let custom_directives: Vec<_> = content_plugins
+        .iter()
+        .flat_map(|(_, hook)| hook.container_directives())
         .collect();
 
     let syntax_theme = config.markdown.syntax_theme.clone();
@@ -107,14 +121,17 @@ pub(crate) fn build_pages(
     // Process all pages in parallel (CPU bound). `into_par_iter` consumes
     // `route_contents` so each `(route, content)` can be moved into the
     // closure without extra clones (T-PERF-2).
-    let processed_pages: Vec<Result<ParsedPage, String>> = route_contents
+    let mut pages: Vec<ParsedPage> = route_contents
         .into_par_iter()
-        .map(|(route, content)| {
+        .map(|(mut route, content)| {
+            route.locale = scope.locale.map(str::to_owned);
+            route.version = scope.version.map(str::to_owned);
             // `relative_path` is kept as an owned String so it remains
             // usable for error reporting after `route` is moved into the
             // per-branch calls below.
             let relative_path = route.relative_path.clone();
             let is_typst = relative_path.ends_with(".typ");
+            let key = scope.source_key(&relative_path);
 
             let page_result = if is_typst {
                 // Typst processing — no markdown plugin transforms
@@ -127,9 +144,16 @@ pub(crate) fn build_pages(
                 // moved into the fold, eliminating the previous clone.
                 let file_path = Path::new(&relative_path);
                 let markdown_source = std::sync::Arc::from(content.as_str());
-                let transformed = plugins
-                    .iter()
-                    .fold(content, |md, p| p.transform_markdown(md, file_path));
+                let mut transformed = content;
+                for &(plugin, hook) in &content_plugins {
+                    transformed = invoke(
+                        plugin,
+                        PluginStage::Markdown,
+                        Some(&scope),
+                        Some(&key),
+                        hook.transform_markdown(transformed, &key, scope),
+                    )?;
+                }
                 md_processor
                     .process_string(&transformed, file_path, route)
                     .map(|mut page| {
@@ -138,36 +162,21 @@ pub(crate) fn build_pages(
                     })
             };
 
-            match page_result {
-                Ok(mut page) => {
-                    for plugin in plugins {
-                        if let Some(html) = plugin.transform_html(&page) {
-                            page.content_html = html;
-                        }
-                    }
-                    Ok(page)
+            let mut page = page_result.map_err(|e| NovelError::Build(format!("{key}: {e}")))?;
+            for &(plugin, hook) in &content_plugins {
+                if let Some(html) = invoke(
+                    plugin,
+                    PluginStage::Html,
+                    Some(&scope),
+                    Some(&key),
+                    hook.transform_html(&page, scope),
+                )? {
+                    page.content_html = html;
                 }
-                Err(e) => Err(format!("{}: {}", relative_path, e)),
             }
+            Ok(page)
         })
-        .collect();
-
-    let mut pages = Vec::with_capacity(processed_pages.len());
-    let mut process_failures = Vec::new();
-    for page in processed_pages {
-        match page {
-            Ok(page) => pages.push(page),
-            Err(err) => process_failures.push(err),
-        }
-    }
-
-    if !process_failures.is_empty() {
-        return Err(NovelError::Build(format!(
-            "Failed to process {} page(s): {}",
-            process_failures.len(),
-            process_failures.join("; ")
-        )));
-    }
+        .collect::<NovelResult<_>>()?;
 
     let collections = crate::content::discover_collections(source, files)?;
     let now = time::OffsetDateTime::now_utc();
@@ -190,17 +199,29 @@ pub(crate) fn build_pages(
     };
     pages.retain_mut(&mut retain_published);
     let input = PageInputs {
+        scope,
         config,
         pages: &pages,
         project_root,
     };
     let mut virtual_pages = Vec::new();
-    for plugin in plugins {
-        for virtual_page in plugin.generate_pages(&input) {
-            let mut page = virtual_page.into_parsed().map_err(|e| NovelError::Plugin {
-                plugin: plugin.name().to_owned(),
-                message: e.to_string(),
-            })?;
+    for &(plugin, hook) in &content_plugins {
+        for virtual_page in invoke(
+            plugin,
+            PluginStage::GeneratePages,
+            Some(&scope),
+            None,
+            hook.generate_pages(&input),
+        )? {
+            let mut page = invoke(
+                plugin,
+                PluginStage::GeneratePages,
+                Some(&scope),
+                None,
+                virtual_page.into_parsed(),
+            )?;
+            page.route.locale = scope.locale.map(str::to_owned);
+            page.route.version = scope.version.map(str::to_owned);
             if retain_published(&mut page) {
                 virtual_pages.push(page);
             }
@@ -250,17 +271,20 @@ pub(crate) fn build_pages(
     }
 
     let navigation = NavigationInputs {
+        scope,
         config,
         pages: &pages,
         project_root,
     };
     for plugin in plugins {
         if let Some(hook) = plugin.navigation() {
-            hook.transform(&navigation, &mut nav, &mut sidebar)
-                .map_err(|error| NovelError::Plugin {
-                    plugin: plugin.name().to_owned(),
-                    message: format!("navigation: {error}"),
-                })?;
+            invoke(
+                plugin.as_ref(),
+                PluginStage::Navigation,
+                Some(&scope),
+                None,
+                hook.transform(&navigation, &mut nav, &mut sidebar),
+            )?;
         }
     }
 
