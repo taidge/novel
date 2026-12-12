@@ -14,15 +14,14 @@ use crate::template::TermSummary;
 use crate::{taxonomy, util};
 
 /// A virtual list page (collection / term / series / archive, paginated).
-pub(crate) struct ListPage {
-    pub route_path: String,
+pub struct ListPage {
     pub title: String,
     pub template_name: String,
     pub paginator: Paginator,
 }
 
 /// A taxonomy overview (terms cloud) page (e.g. `/tags/`).
-pub(crate) struct TermsPage {
+pub struct TermsPage {
     pub route_path: String,
     pub title: String,
     pub terms: Vec<TermSummary>,
@@ -78,7 +77,6 @@ fn append_list(
     });
     for paginator in pagination::paginate(base, items, per_page, config) {
         out.push(ListPage {
-            route_path: paginator.route_path.clone(),
             title: title.clone(),
             template_name: template.clone(),
             paginator,
@@ -184,7 +182,7 @@ pub(crate) fn generated_pages(
         });
     }
 
-    list_pages.sort_by(|a, b| a.route_path.cmp(&b.route_path));
+    list_pages.sort_by(|a, b| a.paginator.route_path.cmp(&b.paginator.route_path));
     terms_pages.sort_by(|a, b| a.route_path.cmp(&b.route_path));
     (list_pages, terms_pages)
 }
