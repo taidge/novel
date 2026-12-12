@@ -449,7 +449,7 @@ impl BuiltSite {
         let site = self.validate()?;
         for page in &site.pages {
             for plugin in &site.plugins {
-                crate::plugin::notify_page(plugin.as_ref(), page)?;
+                crate::plugin::notify_page(plugin.as_ref(), page, &site.scopes)?;
             }
         }
         Ok(site)
