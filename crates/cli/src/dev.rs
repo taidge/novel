@@ -459,7 +459,12 @@ mod tests {
             .await
             .unwrap()
             .unwrap();
-        assert_eq!(event, source);
+        // Windows may report the watched parent first. Either notification
+        // schedules the same rebuild, and the single-slot channel coalesces them.
+        assert!(
+            event == source || Some(event.as_path()) == source.parent(),
+            "{event:?}"
+        );
         rebuild(&root).unwrap();
         assert!(html().contains("edited"));
 
@@ -472,7 +477,12 @@ mod tests {
             .await
             .unwrap()
             .unwrap();
-        assert_eq!(event, source);
+        // Windows may report the watched parent first. Either notification
+        // schedules the same rebuild, and the single-slot channel coalesces them.
+        assert!(
+            event == source || Some(event.as_path()) == source.parent(),
+            "{event:?}"
+        );
         rebuild(&root).unwrap();
         assert!(html().contains("restored"));
 
