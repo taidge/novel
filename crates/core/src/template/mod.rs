@@ -239,6 +239,10 @@ impl TemplateEngine {
         })
     }
 
+    pub(crate) fn has_manifest(&self, config: &SiteConfig) -> bool {
+        config.pwa.enabled && self.outputs.contains(&SiteOutput::Manifest)
+    }
+
     // -- context helpers (engine-agnostic) ----------------------------------
 
     fn css_overrides(config: &SiteConfig) -> Option<String> {
@@ -273,7 +277,7 @@ impl TemplateEngine {
             edit_url: None,
             markdown_url: None,
             has_search: self.outputs.contains(&SiteOutput::Search),
-            has_manifest: config.pwa.enabled && self.outputs.contains(&SiteOutput::Manifest),
+            has_manifest: self.has_manifest(config),
             has_feed: config.site_url.as_ref().is_some_and(|s| !s.is_empty())
                 && self.outputs.contains(&SiteOutput::Feed),
             has_sitemap: config.site_url.as_ref().is_some_and(|s| !s.is_empty())

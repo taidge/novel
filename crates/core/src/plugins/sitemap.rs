@@ -29,7 +29,7 @@ pub fn generate_sitemap_xml(site: &BuiltSiteView) -> Option<String> {
     let mut xml = String::from("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n");
     xml.push_str("<urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\">\n");
 
-    for page in site.pages {
+    for page in site.content_pages() {
         // Respect per-page noindex — exclude from sitemap entirely.
         if page.frontmatter.noindex {
             continue;

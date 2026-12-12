@@ -53,6 +53,23 @@ pub enum SiteOutput {
     Redirects,
 }
 
+impl BuiltSiteView<'_> {
+    /// Content that still owns its public route after explicit redirects.
+    /// Alias routes remain additional entry points to the same content.
+    pub fn content_pages(&self) -> impl Iterator<Item = &PageData> {
+        let redirected: std::collections::HashSet<_> = self
+            .config
+            .redirects
+            .keys()
+            .map(|path| path.trim_matches('/'))
+            .collect();
+        self.pages.iter().filter(move |page| {
+            page.frontmatter.redirect.is_none()
+                && !redirected.contains(page.route.route_path.trim_matches('/'))
+        })
+    }
+}
+
 /// Extension point for Novel's build pipeline.
 ///
 /// Implement this trait to hook into configuration, markdown/HTML transforms,

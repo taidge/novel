@@ -13,7 +13,7 @@ impl Plugin for SearchIndexPlugin {
     }
 
     fn on_build_complete(&self, site: &BuiltSiteView) -> Vec<(String, Vec<u8>)> {
-        let idx = generate_search_index(site.pages);
+        let idx = generate_search_index(site.content_pages());
         match serde_json::to_string(&idx) {
             Ok(json) => vec![("assets/search-index.json".to_string(), json.into_bytes())],
             Err(e) => {
