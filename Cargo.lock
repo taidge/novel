@@ -1230,6 +1230,7 @@ version = "0.8.0"
 dependencies = [
  "anyhow",
  "novel-core",
+ "tempfile",
  "tracing",
  "tracing-subscriber",
 ]
