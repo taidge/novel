@@ -7,6 +7,11 @@ description: Deploy a built Novel site to static hosting providers and CI workfl
 
 After running `novel build`, the `dist/` directory contains a fully static site that can be deployed anywhere.
 
+Use a dedicated output directory. Novel initializes a missing or empty directory and writes a
+`.novel-output` marker for the project and destination. Builds and `novel clean` refuse to
+replace or delete non-empty directories without a matching marker. If upgrading or moving
+a site, keep a backup of the previous output and build into an empty directory.
+
 ## Netlify
 
 ### Via Git Integration
