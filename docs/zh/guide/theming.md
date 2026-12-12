@@ -234,7 +234,7 @@ my-site/
        sizes="(max-width: 600px) 100vw, 50vw">
   ```
 
-使用 MiniJinja 的插件可以注册额外的辅助函数 —— 参见[库指南](./library.md)中的 `Plugin::register_template_helpers` 钩子。
+使用 MiniJinja 的插件可以注册额外的辅助函数 —— 参见[库指南](./library.md)中的 `template::MiniJinjaHook::register` 钩子。
 
 ## 5. 主题包(可复用主题)
 

@@ -88,7 +88,7 @@ impl<E: Embed + Send + Sync> Input for EmbedSource<E> {
 /// independent of a language's physical directory.
 pub(crate) struct DocsSource<'a> {
     input: &'a dyn Input,
-    prefix: String,
+    pub(crate) prefix: String,
     pub files: Vec<String>,
 }
 

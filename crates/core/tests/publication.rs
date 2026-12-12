@@ -4,7 +4,9 @@ use std::fs;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use novel_core::plugin::{BuiltSiteView, Plugin};
+use novel_core::plugin::{
+    BuiltSiteView, ContentPlugin, OutputFiles, OutputPlugin, Plugin, PluginResult, ScopeInputs,
+};
 use novel_core::{DirNovel, Novel};
 use serde_json::Value;
 
@@ -17,22 +19,40 @@ impl Plugin for Marker {
     fn name(&self) -> &str {
         "marker"
     }
-
-    fn on_config(&self, config: &mut novel_core::config::SiteConfig) {
+    fn on_site(&mut self, config: &mut novel_core::config::SiteConfig) -> PluginResult<()> {
         config.title.push_str(" edition");
+        self.value = config
+            .plugins
+            .get(self.name())
+            .and_then(Value::as_str)
+            .unwrap_or("first")
+            .to_owned();
+        Ok(())
     }
-
-    fn configure(&mut self, config: Option<&Value>) {
-        self.value = config.and_then(Value::as_str).unwrap_or("first").to_owned();
+    fn content(&self) -> Option<&dyn ContentPlugin> {
+        Some(self)
     }
-
-    fn transform_markdown(&self, markdown: String, _: &std::path::Path) -> String {
-        format!("{markdown}\n\n{}", self.value)
+    fn output(&self) -> Option<&dyn OutputPlugin> {
+        Some(self)
     }
-
-    fn on_build_complete(&self, _: &BuiltSiteView) -> Vec<(String, Vec<u8>)> {
+}
+impl ContentPlugin for Marker {
+    fn transform_markdown(
+        &self,
+        markdown: String,
+        _: &str,
+        _: ScopeInputs<'_>,
+    ) -> PluginResult<String> {
+        Ok(format!("{markdown}\n\n{}", self.value))
+    }
+}
+impl OutputPlugin for Marker {
+    fn generate_files(&self, _: &BuiltSiteView) -> PluginResult<OutputFiles> {
         self.writes.fetch_add(1, Ordering::SeqCst);
-        vec![("marker.txt".to_owned(), self.value.as_bytes().to_vec())]
+        Ok(vec![(
+            "marker.txt".to_owned(),
+            self.value.as_bytes().to_vec(),
+        )])
     }
 }
 
