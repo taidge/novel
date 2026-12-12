@@ -19,7 +19,17 @@ pub fn generate_search_index(pages: &[PageData]) -> Vec<SearchIndexEntry> {
     pages
         .iter()
         .map(|page| {
-            let (content, sections) = split_content(&page.content_html);
+            let (content, mut sections) = split_content(&page.content_html);
+            let labels: std::collections::HashMap<_, _> = page
+                .toc
+                .iter()
+                .map(|item| (item.id.as_str(), item.text.as_str()))
+                .collect();
+            for section in &mut sections {
+                if let Some(label) = labels.get(section.anchor.as_str()) {
+                    section.heading = (*label).to_owned();
+                }
+            }
             SearchIndexEntry {
                 route_path: page.route.route_path.clone(),
                 title: page.title.clone(),

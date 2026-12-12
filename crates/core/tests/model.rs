@@ -53,3 +53,18 @@ fn search_records_keep_the_browser_json_shape() {
     let entry: SearchIndexEntry = serde_json::from_value(record.clone()).unwrap();
     assert_eq!(serde_json::to_value(entry).unwrap(), record);
 }
+
+#[cfg(feature = "engine")]
+#[test]
+fn indexed_heading_keeps_image_alt_text() {
+    use novel_core::{DirNovel, Novel};
+    let root = tempfile::tempdir().unwrap();
+    std::fs::write(
+        root.path().join("index.md"),
+        "# Home\n\n## ![Kubernetes](logo.svg)",
+    )
+    .unwrap();
+    let site = DirNovel::new(root.path()).build().unwrap();
+    let data: serde_json::Value = serde_json::from_str(&site.search_index_json().unwrap()).unwrap();
+    assert_eq!(data[0]["sections"][0]["heading"], "Kubernetes");
+}
