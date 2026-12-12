@@ -29,16 +29,33 @@ pub fn check_output_location(
     project_root: &Path,
     output: &Path,
 ) -> anyhow::Result<()> {
-    let source = resolved_location(&docs_root(config, project_root)?)?;
     let target = resolved_location(output)?;
     let transaction = resolved_location(&output_transaction_dir(&target)?)?;
-    for writable in [&target, &transaction] {
-        anyhow::ensure!(
-            !source.starts_with(writable) && !writable.starts_with(&source),
-            "documentation source {} and output or transaction directory {} must not overlap",
-            source.display(),
-            writable.display()
-        );
+    let mut inputs = vec![
+        docs_root(config, project_root)?,
+        project_root.join("templates"),
+    ];
+    if let Some(pack) = &config.theme.pack {
+        inputs.push(project_root.join(pack).join("templates"));
+    }
+    if let Some(css) = &config.theme.custom_css {
+        inputs.push(project_root.join(css));
+    }
+    for entry in &config.sass.entries {
+        if let Some(input) = entry.first() {
+            inputs.push(project_root.join(input));
+        }
+    }
+    for input in inputs {
+        let source = resolved_location(&input)?;
+        for writable in [&target, &transaction] {
+            anyhow::ensure!(
+                !source.starts_with(writable) && !writable.starts_with(&source),
+                "project input {} and output or transaction directory {} must not overlap",
+                source.display(),
+                writable.display()
+            );
+        }
     }
     Ok(())
 }
@@ -55,7 +72,7 @@ pub(crate) fn output_transaction_dir(output: &Path) -> anyhow::Result<PathBuf> {
 }
 
 // Resolve links in existing ancestors even on the first build, before the output exists.
-fn resolved_location(path: &Path) -> anyhow::Result<PathBuf> {
+pub(crate) fn resolved_location(path: &Path) -> anyhow::Result<PathBuf> {
     let absolute = std::path::absolute(if path.as_os_str().is_empty() {
         Path::new(".")
     } else {
