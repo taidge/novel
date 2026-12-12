@@ -136,8 +136,8 @@ pub struct RenderContext<'a> {
 
 /// Trait for pluggable template engine backends.
 ///
-/// Pass an implementation to [`DirNovel::with_renderer`](crate::DirNovel::with_renderer)
-/// or [`EmbedNovel::with_renderer`](crate::EmbedNovel::with_renderer) to render a site.
+/// Pass an implementation to [`with_renderer`](crate::SiteBuilder::with_renderer)
+/// on either [`crate::DirNovel`] or [`crate::EmbedNovel`] to render a site.
 /// The renderer receives a template name and a serializable context,
 /// and must return the rendered HTML string.
 ///
