@@ -253,6 +253,10 @@ impl TemplateEngine {
         })
     }
 
+    pub(crate) fn asset_names(&self) -> (&str, &str) {
+        (&self.css_filename, &self.js_filename)
+    }
+
     pub(crate) fn has_manifest(&self, config: &SiteConfig) -> bool {
         config.pwa.enabled && self.outputs.contains(&SiteOutput::Manifest)
     }
