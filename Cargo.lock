@@ -1123,6 +1123,7 @@ dependencies = [
  "novel-core",
  "salvo",
  "serde_json",
+ "tempfile",
  "tokio",
  "tokio-stream",
  "tracing",

@@ -228,6 +228,7 @@ impl<S: Input + 'static> Novel for SiteBuilder<S> {
         let git_dates =
             docs_root.map(|root| git_dates::GitDates::load(root, config.theme.show_git_updated_at));
         let mut all_pages = Vec::new();
+        let mut embedded_files = std::collections::BTreeSet::new();
         let mut merged_nav = Vec::new();
         let mut merged_sidebar = HashMap::new();
 
@@ -283,6 +284,7 @@ impl<S: Input + 'static> Novel for SiteBuilder<S> {
                 config: scope.config,
                 nav: br.nav,
             });
+            embedded_files.extend(br.embedded_files);
             all_pages.extend(br.pages);
             list_pages.extend(br.list_pages);
             terms_pages.extend(br.terms_pages);
@@ -321,6 +323,7 @@ impl<S: Input + 'static> Novel for SiteBuilder<S> {
             config,
             project_root: self.project_root.clone(),
             pages: all_pages,
+            embedded_files,
             nav: merged_nav,
             sidebar: merged_sidebar,
             sidebar_keys,
@@ -382,6 +385,7 @@ pub struct BuiltSite {
     config: SiteConfig,
     project_root: Option<PathBuf>,
     pages: Vec<PageData>,
+    embedded_files: std::collections::BTreeSet<PathBuf>,
     nav: Vec<NavItem>,
     scopes: Vec<RenderScope>,
     sidebar: HashMap<String, Vec<SidebarItem>>,
@@ -411,6 +415,11 @@ impl BuiltSite {
     }
 
     // -- accessors ----------------------------------------------------------
+
+    /// Canonical paths of files read by Markdown file embeds in published pages.
+    pub fn embedded_files(&self) -> impl Iterator<Item = &Path> {
+        self.embedded_files.iter().map(PathBuf::as_path)
+    }
 
     /// All built pages.
     pub fn pages(&self) -> &[PageData] {
