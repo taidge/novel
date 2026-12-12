@@ -11,6 +11,10 @@ impl Plugin for FeedPlugin {
         "feed"
     }
 
+    fn outputs(&self) -> &'static [crate::plugin::SiteOutput] {
+        &[crate::plugin::SiteOutput::Feed]
+    }
+
     fn on_build_complete(&self, site: &BuiltSiteView) -> Vec<(String, Vec<u8>)> {
         let mut out = Vec::new();
         if let Some(xml) = generate_feed_xml(site) {

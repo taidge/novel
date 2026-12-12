@@ -13,14 +13,17 @@
 
 {% block content %}
 <div class="doc-layout">
+    {% if page.frontmatter.sidebar != false %}
     <aside class="sidebar" id="sidebar">
         <div class="sidebar-inner">
             {% block sidebar_before %}{% endblock %}
+            {% if has_search %}
             <div class="search-box" role="search">
                 <input type="text" id="search-input" placeholder="{{ ui.search }}" autocomplete="off" aria-label="{{ ui.search }}">
                 <kbd class="search-kbd">/</kbd>
                 <div id="search-results" class="search-results" aria-live="polite"></div>
             </div>
+            {% endif %}
             <nav class="sidebar-nav">
                 {% for item in sidebar %}
                     {% if item.type == "link" %}
@@ -47,6 +50,7 @@
             {% block sidebar_after %}{% endblock %}
         </div>
     </aside>
+    {% endif %}
 
     <main id="main-content" class="doc-content">
         <div class="doc-progress" id="doc-progress"></div>
@@ -135,7 +139,7 @@
         </div>
     </main>
 
-    {% if toc|length > 0 %}
+    {% if page.frontmatter.outline != false and toc|length > 0 %}
     <aside class="toc">
         <div class="toc-inner">
             <div class="toc-title">{{ ui.toc }}</div>

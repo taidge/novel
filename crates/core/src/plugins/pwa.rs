@@ -9,6 +9,10 @@ impl Plugin for PwaPlugin {
         "pwa"
     }
 
+    fn outputs(&self) -> &'static [crate::plugin::SiteOutput] {
+        &[crate::plugin::SiteOutput::Manifest]
+    }
+
     fn on_build_complete(&self, site: &BuiltSiteView) -> Vec<(String, Vec<u8>)> {
         if !site.config.pwa.enabled {
             return vec![];

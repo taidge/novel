@@ -300,9 +300,11 @@ impl<S: Input + 'static> Novel for SiteBuilder<S> {
             crate::data::load_source_data(source, &files)?,
         )?;
 
-        let has_redirects = active_plugins
-            .iter()
-            .any(|plugin| plugin.name() == "redirects");
+        let has_redirects = active_plugins.iter().any(|plugin| {
+            plugin
+                .outputs()
+                .contains(&crate::plugin::SiteOutput::Redirects)
+        });
 
         // Populate the per-page list of alternate-language versions.
         // Pages are considered translations of each other when they share a
