@@ -12,7 +12,7 @@
 //!
 //! The generated site will be written to `examples/intro-novel/dist/`.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use anyhow::Result;
 use novel_core::{DirNovel, Novel};
@@ -29,28 +29,14 @@ fn main() -> Result<()> {
     let workspace_root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("..")
         .join("..");
-    let docs_dir = workspace_root.join("docs");
     let out_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("dist");
+    build_docs(&workspace_root, &out_dir)
+}
 
-    tracing::info!("Building Novel's own docs from {}", docs_dir.display());
-
-    // Use the builder API to construct a site. `DirNovel::new` takes the
-    // path to the directory containing the `.md` files; additional options
-    // are layered on top with fluent setters.
-    //
-    // We register the same default plugins the `novel` CLI ships with. In
-    // particular, `SearchIndexPlugin` emits `assets/search-index.json` —
-    // without it the client-side search box in the generated pages has
-    // nothing to fetch and silently returns no results. `LlmsTxtPlugin`
-    // emits AI-friendly root context files such as `llms.txt`.
-    // `MarkdownMirrorPlugin` writes one `.md` mirror per public page. The PWA
-    // plugin is registered for parity with the CLI but only emits files when
-    // `[pwa].enabled = true`.
-    let site = DirNovel::new(&docs_dir)
-        .title("Novel")
-        .description("A fast static documentation site generator built with Rust")
-        .base("/")
-        .lang("en")
+fn build_docs(workspace_root: &Path, out_dir: &Path) -> Result<()> {
+    // Load the project's locales, collections and taxonomies before overriding
+    // the few options that are specific to this example.
+    let site = DirNovel::load(workspace_root)?
         .site_url("https://novel.rs")
         .with_theme(|t| {
             t.dark_mode = true;
@@ -60,24 +46,34 @@ fn main() -> Result<()> {
         .with_standard_plugins()
         .build()?;
 
-    // Write the rendered site to disk.
-    site.write_to(&out_dir)?;
-    tracing::info!("Site written to {}", out_dir.display());
+    // The root is a language redirect. Render a real home page in memory.
+    let home = site
+        .page("/en/")
+        .ok_or_else(|| anyhow::anyhow!("Missing English home page"))?;
+    let html = site.render_page(home)?;
+    tracing::info!("Rendered {} in memory ({} bytes)", home.title, html.len());
+    let broken = site.dead_links();
+    anyhow::ensure!(broken.is_empty(), "Broken links: {}", broken.join(", "));
+    site.write_to(out_dir)?;
+    tracing::info!(
+        "Wrote {} content pages to {}",
+        site.pages().len(),
+        out_dir.display()
+    );
+    Ok(())
+}
 
-    // Demonstrate on-demand page rendering. A `BuiltSite` keeps all pages in
-    // memory, so you can render individual routes to HTML strings — handy
-    // when embedding Novel inside a web server instead of writing files.
-    if let Some(home) = site.page("/") {
-        let html = site.render_page(home)?;
-        tracing::info!(
-            "Rendered home page in memory: {} bytes, title = {:?}",
-            html.len(),
-            home.title
-        );
+#[test]
+fn publishes_both_locales_and_their_paginated_collections() -> Result<()> {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let temp = tempfile::tempdir()?;
+    let out = temp.path().join("site");
+    build_docs(&root, &out)?;
+    assert!(out.join("index.html").is_file());
+    for code in ["en", "zh"] {
+        let home = std::fs::read_to_string(out.join(code).join("index.html"))?;
+        assert!(home.contains(&format!("lang=\"{code}\"")));
+        assert!(out.join(code).join("posts/page/2/index.html").is_file());
     }
-
-    // A quick summary of what was built.
-    tracing::info!("Built {} pages total", site.pages().len());
-
     Ok(())
 }
