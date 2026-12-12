@@ -508,8 +508,12 @@ mod tests {
             published_at: None,
             summary_html: None,
         };
-        let pages =
-            crate::pagination::paginate("/zh/posts/", vec![entry.clone(), entry], 1, "page", true);
+        let pages = crate::pagination::paginate(
+            "/zh/posts/",
+            [entry.clone(), entry].into_iter(),
+            Some(1),
+            &config.pagination,
+        );
         let html = engine
             .render_list("Posts".into(), &pages[0], &config, &[])
             .unwrap();

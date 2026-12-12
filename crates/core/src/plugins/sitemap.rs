@@ -1,4 +1,5 @@
 use crate::plugin::{BuiltSiteView, Plugin};
+use crate::util::xml_escape;
 
 pub struct SitemapPlugin;
 
@@ -48,12 +49,4 @@ pub fn generate_sitemap_xml(site: &BuiltSiteView) -> Option<String> {
 
     xml.push_str("</urlset>\n");
     Some(xml)
-}
-
-fn xml_escape(s: &str) -> String {
-    s.replace('&', "&amp;")
-        .replace('<', "&lt;")
-        .replace('>', "&gt;")
-        .replace('"', "&quot;")
-        .replace('\'', "&apos;")
 }
