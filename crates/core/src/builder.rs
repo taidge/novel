@@ -9,7 +9,7 @@ use crate::error::{NovelError, NovelResult};
 use crate::markdown::MarkdownProcessor;
 use crate::model::navigation::{NavItem, PageLink, SidebarItem};
 use crate::model::page::PageData;
-use crate::plugin::{BuiltSiteView, PageInputs, ParsedPage, Plugin};
+use crate::plugin::{NavigationInputs, PageInputs, ParsedPage, Plugin};
 use crate::post_process::{ListPage, TermsPage, generated_pages};
 use crate::routing::scan_routes;
 use crate::sidebar::{generate_nav, generate_sidebar};
@@ -249,24 +249,19 @@ pub(crate) fn build_pages(
         }
     }
 
-    // Plugin: transform_nav and transform_sidebar
-    // We pass cloned nav/sidebar in the view since we need to move the originals
-    // through the transform chain.
-    for p in plugins {
-        let nav_snapshot = nav.clone();
-        let sidebar_snapshot = sidebar.clone();
-        let view = BuiltSiteView {
-            has_redirects: plugins
-                .iter()
-                .any(|p| p.outputs().contains(&crate::plugin::SiteOutput::Redirects)),
-            config,
-            pages: &pages,
-            nav: &nav_snapshot,
-            sidebar: &sidebar_snapshot,
-            project_root,
-        };
-        nav = p.transform_nav(nav, &view);
-        sidebar = p.transform_sidebar(sidebar, &view);
+    let navigation = NavigationInputs {
+        config,
+        pages: &pages,
+        project_root,
+    };
+    for plugin in plugins {
+        if let Some(hook) = plugin.navigation() {
+            hook.transform(&navigation, &mut nav, &mut sidebar)
+                .map_err(|error| NovelError::Plugin {
+                    plugin: plugin.name().to_owned(),
+                    message: format!("navigation: {error}"),
+                })?;
+        }
     }
 
     let (list_pages, terms_pages) = generated_pages(config, &pages, &collections);
