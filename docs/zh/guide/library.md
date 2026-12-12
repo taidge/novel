@@ -37,7 +37,7 @@ novel-core = "0.8"
 - `generate_pages(&self, input: &PageInputs<'_>) -> Vec<VirtualPage>` 在每个内容作用域执行一次，只接收其中可见的源页面。插件用 `VirtualPage::new("/reference", "参考", html)` 提供当前作用域的路由、标题和正文。Novel 统一处理发布条件、导航与路由冲突检查。
 - `on_page_built(&self, page: &PageData)` 在整站校验通过后接收最终页面，此时可以读取上下篇、翻译和版本链接。`ParsedPage`、`PageInputs` 和 `VirtualPage` 均从 `novel_core::plugin` 导入。
   翻译与版本通过源文件标识匹配，虚拟页没有源文件，因此这两个列表为空。
-- 嵌入式构建通过 `.with_standard_plugins()` 使用 CLI 的输出插件，也可用 `.plugin(my_plugin)` 单独注册扩展。
+- 嵌入式构建通过 `.with_standard_plugins()` 使用 CLI 的输出插件，开发分支使用工厂注册单个扩展，例如 `.plugin(MyPlugin::default)` 或 `.plugin(|| MyPlugin::new())`。每次构建都会创建新实例，后续写盘始终使用该次构建的实例。仅在需要跨构建统计等场景显式共享状态。已发布的 0.8 版直接接收插件实例。
 - 两个 builder 都可以用 `.with_renderer(renderer)` 接入 `novel_core::template::TemplateRenderer` 实现。普通页面、列表和错误页均使用 `RenderContext<'_>` 传递模板数据，分页类型可从 `template::Paginator` 和 `template::PageRef` 导入。`Plugin::register_template_helpers` 用于扩展内置 MiniJinja 后端。
 
 ## 快速开始

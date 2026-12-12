@@ -398,6 +398,7 @@ impl MarkdownProcessor {
         };
 
         Ok(ParsedPage {
+            markdown_source: None,
             route,
             title,
             description,

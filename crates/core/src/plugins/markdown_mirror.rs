@@ -2,9 +2,7 @@ use std::path::Path;
 
 use crate::model::page::PageData;
 use crate::plugin::{BuiltSiteView, Plugin};
-use crate::plugins::llms_txt::{
-    is_public_page, markdown_without_frontmatter, read_markdown_source,
-};
+use crate::plugins::llms_txt::{is_public_page, markdown_without_frontmatter};
 use crate::util::{join_base_path, join_site_url, strip_html_tags};
 
 pub struct MarkdownMirrorPlugin;
@@ -44,11 +42,11 @@ pub fn markdown_url_for_route(site: &BuiltSiteView, route_path: &str) -> String 
 }
 
 fn markdown_for_page(site: &BuiltSiteView, page: &PageData) -> String {
-    if let Some(source) = read_markdown_source(site, page) {
+    if let Some(source) = page.markdown_source.as_deref() {
         return if site.config.markdown_mirror.strip_frontmatter {
-            markdown_without_frontmatter(&source).trim().to_string()
+            markdown_without_frontmatter(source).trim().to_string()
         } else {
-            source
+            source.to_owned()
         };
     }
 

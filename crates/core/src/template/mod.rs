@@ -4,7 +4,7 @@ mod minijinja_engine;
 #[cfg(feature = "tera")]
 mod tera_engine;
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::Arc;
 
 use serde::Serialize;
@@ -115,7 +115,7 @@ pub struct RenderContext<'a> {
     pub edit_text: &'a str,
     pub git_updated_text: &'a str,
     pub theme_css_overrides: Option<String>,
-    pub custom_css_content: Option<String>,
+    pub custom_css_content: Option<&'a str>,
     pub asset_css: &'a str,
     pub asset_js: &'a str,
     pub not_found_title: &'a str,
@@ -151,7 +151,7 @@ pub trait TemplateRenderer: Send + Sync {
 /// HTML template engine — public API wrapping a pluggable [`TemplateRenderer`].
 pub struct TemplateEngine {
     renderer: Arc<dyn TemplateRenderer>,
-    project_root: Option<PathBuf>,
+    custom_css_content: Option<String>,
     css_filename: String,
     js_filename: String,
     site_data: serde_json::Value,
@@ -234,9 +234,23 @@ impl TemplateEngine {
             ("style.css".to_string(), "main.js".to_string())
         };
 
+        let custom_css_content = config
+            .theme
+            .custom_css
+            .as_deref()
+            .map(|path| {
+                let full_path = crate::util::safe_join_relative(
+                    project_root.unwrap_or(Path::new(".")),
+                    Path::new(path),
+                )?;
+                std::fs::read_to_string(full_path)
+                    .map_err(|e| NovelError::Config(format!("custom_css {path}: {e}")))
+            })
+            .transpose()?;
+
         Ok(Self {
             renderer,
-            project_root: project_root.map(|p| p.to_path_buf()),
+            custom_css_content,
             css_filename,
             js_filename,
             site_data,
@@ -257,15 +271,6 @@ impl TemplateEngine {
             .collect::<Vec<_>>()
             .join(" ");
         Some(css)
-    }
-
-    fn custom_css_content(&self, config: &SiteConfig) -> Option<String> {
-        let css_path = config.theme.custom_css.as_deref()?;
-        let full_path = match &self.project_root {
-            Some(root) => crate::util::safe_join_relative(root, Path::new(css_path)).ok()?,
-            None => crate::util::safe_join_relative(Path::new("."), Path::new(css_path)).ok()?,
-        };
-        std::fs::read_to_string(full_path).ok()
     }
 
     fn base_context<'a>(&'a self, config: &'a SiteConfig, nav: &'a [NavItem]) -> RenderContext<'a> {
@@ -292,7 +297,7 @@ impl TemplateEngine {
                 .as_deref()
                 .unwrap_or(ui.updated),
             theme_css_overrides: Self::css_overrides(config),
-            custom_css_content: self.custom_css_content(config),
+            custom_css_content: self.custom_css_content.as_deref(),
             asset_css: &self.css_filename,
             asset_js: &self.js_filename,
             not_found_title: config.theme.not_found_title.as_deref().unwrap_or("404"),
@@ -445,6 +450,7 @@ fn markdown_url(config: &SiteConfig, page: &PageData) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use std::fs;
+    use std::path::PathBuf;
     use std::time::{SystemTime, UNIX_EPOCH};
 
     use super::*;

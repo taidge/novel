@@ -37,7 +37,7 @@ The lightweight model includes `model::content::CollectionConfig` for `_collecti
 - `generate_pages(&self, input: &PageInputs<'_>) -> Vec<VirtualPage>` runs once per content scope. It receives visible source pages. Return a scope-local route such as `VirtualPage::new("/reference", "Reference", html)`. Novel applies publication rules, builds navigation and checks for route conflicts.
 - `on_page_built(&self, page: &PageData)` receives the final page after the whole site passes validation, including its navigation, translations and version links. Import `ParsedPage`, `PageInputs` and `VirtualPage` from `novel_core::plugin`.
   Novel matches translations and versions by source key. Virtual pages have no source key and their translation and version lists are empty.
-- Call `.with_standard_plugins()` to use the CLI's output plugins in an embedded build. Use `.plugin(my_plugin)` for individual extensions.
+- Call `.with_standard_plugins()` to use the CLI's output plugins in an embedded build. On the development branch, individual plugins take a factory such as `.plugin(MyPlugin::default)` or `.plugin(|| MyPlugin::new())`. Each build creates fresh instances and keeps them for subsequent writes. Only share external state across builds intentionally, for example for metrics. The 0.8 release takes a plugin instance directly.
 - Pass a `novel_core::template::TemplateRenderer` to `.with_renderer(renderer)` on either builder to select your own backend. Implementations receive `RenderContext<'_>` for regular pages, generated lists and error pages. `template::Paginator` and `template::PageRef` name the pagination types. `Plugin::register_template_helpers` extends the built-in MiniJinja backend.
 
 ## Quick Start

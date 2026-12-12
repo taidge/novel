@@ -52,12 +52,13 @@ Set `enabled = false` if you only want the aggregate `llms.txt` files. When enab
 When using Novel as a library, register the plugin:
 
 ```rust
+use novel_core::Novel;
 use novel_core::plugins::LlmsTxtPlugin;
 use novel_core::plugins::MarkdownMirrorPlugin;
 
 let site = novel_core::DirNovel::new("docs")
-    .plugin(LlmsTxtPlugin)
-    .plugin(MarkdownMirrorPlugin)
+    .plugin(|| LlmsTxtPlugin)
+    .plugin(|| MarkdownMirrorPlugin)
     .build()?;
 ```
 

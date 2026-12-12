@@ -81,7 +81,7 @@ pub type DirNovel = SiteBuilder<DirSource>;
 
 /// A builder shares one pipeline for disk and embedded documentation.
 pub struct SiteBuilder<S> {
-    source: Arc<S>,
+    source: S,
     source_dir: String,
     renderer: Option<Arc<dyn TemplateRenderer>>,
     config: SiteConfig,
@@ -123,7 +123,7 @@ impl DirNovel {
 impl<S> SiteBuilder<S> {
     fn from_source(source: S, project_root: Option<PathBuf>, config: SiteConfig) -> Self {
         Self {
-            source: Arc::new(source),
+            source,
             source_dir: config.docs_dir.clone(),
             config,
             project_root,
@@ -189,11 +189,8 @@ impl<S> SiteBuilder<S> {
     }
 
     /// Append the same output plugins, in the same order, as the standalone CLI.
-    pub fn with_standard_plugins(self) -> Self {
-        self.plugins
-            .lock()
-            .items
-            .extend(plugins::standard_plugins());
+    pub fn with_standard_plugins(mut self) -> Self {
+        plugins::register_standard(&mut self.plugins);
         self
     }
 
@@ -203,9 +200,13 @@ impl<S> SiteBuilder<S> {
         self
     }
 
-    /// Register a plugin.
-    pub fn plugin(self, p: impl Plugin + 'static) -> Self {
-        self.plugins.lock().items.push(Box::new(p));
+    /// Create one plugin per build. The resulting site owns that instance for every write.
+    /// Keep mutable build state inside the factory, sharing only intentional external observers.
+    pub fn plugin<P: Plugin + 'static>(
+        mut self,
+        make: impl Fn() -> P + Send + Sync + 'static,
+    ) -> Self {
+        self.plugins.register(make);
         self
     }
 }
@@ -217,12 +218,10 @@ impl<S: Input + 'static> Novel for SiteBuilder<S> {
 
     fn build(&mut self) -> Result<BuiltSite> {
         let mut config = self.config.clone();
-        let mut registry = self.plugins.lock();
-        registry.prepare_build(&mut config);
-        let active_plugins = &registry.items;
+        let active_plugins = self.plugins.prepare_build(&mut config);
 
         config.docs_dir.clone_from(&self.source_dir);
-        let source = self.source.as_ref();
+        let source = &self.source;
         let docs_root = source.root();
         let mut files = source.list_files()?;
         files.sort_unstable();
@@ -249,7 +248,7 @@ impl<S: Input + 'static> Novel for SiteBuilder<S> {
                 &scope.config,
                 self.project_root.as_deref(),
                 physical.as_deref(),
-                active_plugins,
+                &active_plugins,
             )?;
             if let (Some(dates), Some(root)) = (&git_dates, &physical) {
                 dates.apply(root, &mut br.pages);
@@ -293,13 +292,12 @@ impl<S: Input + 'static> Novel for SiteBuilder<S> {
 
         let engine = TemplateEngine::for_build(
             self.project_root.as_deref(),
-            active_plugins,
+            &active_plugins,
             &config,
             self.renderer.clone(),
             crate::data::load_source_data(source, &files)?,
         )?;
 
-        let plugin_count = active_plugins.len();
         let has_redirects = active_plugins
             .iter()
             .any(|plugin| plugin.name() == "redirects");
@@ -313,6 +311,12 @@ impl<S: Input + 'static> Novel for SiteBuilder<S> {
 
         let sidebar_keys = BuiltSite::build_sidebar_index(&all_pages, &merged_sidebar);
 
+        let static_assets = assets::capture(
+            source,
+            self.project_root.as_deref(),
+            &config,
+            routing::static_asset_routes(files, &render_scopes),
+        )?;
         BuiltSite {
             config,
             project_root: self.project_root.clone(),
@@ -321,16 +325,14 @@ impl<S: Input + 'static> Novel for SiteBuilder<S> {
             sidebar: merged_sidebar,
             sidebar_keys,
             engine,
-            static_assets: routing::static_asset_routes(files, &render_scopes),
+            static_assets,
             scopes: render_scopes,
-            source: self.source.clone(),
-            plugins: self.plugins.clone(),
-            plugin_count,
+            plugins: active_plugins,
             has_redirects,
             list_pages,
             terms_pages,
         }
-        .finish_build(active_plugins)
+        .finish_build()
     }
 }
 
@@ -389,10 +391,8 @@ pub struct BuiltSite {
     /// scan over all sidebar keys on every render. (T-PERF-3)
     sidebar_keys: HashMap<String, String>,
     engine: TemplateEngine,
-    source: Arc<dyn Input>,
-    static_assets: Vec<(String, String)>,
-    plugins: PluginRegistry,
-    plugin_count: usize,
+    static_assets: Vec<assets::StaticAsset>,
+    plugins: Vec<Box<dyn Plugin>>,
     has_redirects: bool,
     list_pages: Vec<ListPage>,
     terms_pages: Vec<TermsPage>,
@@ -400,10 +400,10 @@ pub struct BuiltSite {
 
 impl BuiltSite {
     /// Notify plugins only after every scope is assembled and the full site passes validation.
-    fn finish_build(self, plugins: &[Box<dyn Plugin>]) -> Result<Self> {
+    fn finish_build(self) -> Result<Self> {
         let site = self.validate()?;
         for page in &site.pages {
-            for plugin in plugins {
+            for plugin in &site.plugins {
                 plugin.on_page_built(page);
             }
         }
@@ -695,8 +695,7 @@ impl BuiltSite {
 
         // Run plugin on_build_complete hooks
         let view = self.as_view();
-        let mut registry = self.plugins.lock();
-        for plugin in registry.for_output(&self.config, self.plugin_count) {
+        for plugin in &self.plugins {
             let files = plugin.on_build_complete(&view);
             for (rel_path, contents) in files {
                 let dest = util::safe_join_relative(output_dir, Path::new(&rel_path))?;
@@ -707,8 +706,6 @@ impl BuiltSite {
                 info!("Plugin '{}' generated: {}", plugin.name(), rel_path);
             }
         }
-
-        drop(registry);
 
         // i18n root redirect
         if let Some(ref i18n) = self.config.i18n {
@@ -765,14 +762,6 @@ window.location.replace(match ? match[1] : {default_locale_json});
             )?;
         }
 
-        // Sass + image asset pipelines (no-op when feature/config disabled)
-        if let Some(ref root) = self.project_root {
-            assets::sass::compile(&self.config.sass, root, output_dir)?;
-            let docs_root = crate::project::docs_root(&self.config, root)?;
-            assets::images::process(&self.config.images, &docs_root, output_dir)?;
-        }
-
-        // Static assets from docs source
         self.copy_static_assets(output_dir)?;
 
         // Build summary: walk dist/, count + size everything, print, persist.
@@ -807,8 +796,12 @@ window.location.replace(match ? match[1] : {default_locale_json});
 
     /// Copy non-content, non-meta static assets from the docs source.
     fn copy_static_assets(&self, output_dir: &Path) -> Result<()> {
-        for (file_path, route) in &self.static_assets {
-            let data = self.source.read_bytes(file_path)?;
+        for assets::StaticAsset {
+            file_path,
+            route,
+            data,
+        } in &self.static_assets
+        {
             let dest = util::safe_join_relative(output_dir, Path::new(route))?;
             if let Some(parent) = dest.parent() {
                 std::fs::create_dir_all(parent)?;
