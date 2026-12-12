@@ -204,3 +204,27 @@ fn data_keys_have_a_single_owner_independent_of_creation_order() {
         }
     }
 }
+
+#[cfg(unix)]
+#[test]
+fn regular_file_symlinks_are_published_without_following_directory_links() {
+    let root = tempfile::tempdir().unwrap();
+    let docs = root.path().join("docs");
+    fs::create_dir(&docs).unwrap();
+    fs::write(root.path().join("text"), "# Test").unwrap();
+    for name in ["index.md", "sample.txt"] {
+        std::os::unix::fs::symlink("../text", docs.join(name)).unwrap();
+    }
+    std::os::unix::fs::symlink(".", docs.join("cycle")).unwrap();
+    let out = root.path().join("dist");
+    DirNovel::new(&docs)
+        .build()
+        .unwrap()
+        .write_to(&out)
+        .unwrap();
+    assert!(out.join("index.html").is_file());
+    assert_eq!(
+        fs::read_to_string(out.join("sample.txt")).unwrap(),
+        "# Test"
+    );
+}
