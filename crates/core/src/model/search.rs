@@ -16,7 +16,8 @@ pub struct SearchIndexEntry {
     pub route_path: String,
     pub title: String,
     pub description: String,
-    pub headers: Vec<String>,
+    /// Text before the first indexed heading, or the whole body on an
+    /// unsectioned page. Section text occurs only in `sections`.
     pub content: String,
     #[serde(default)]
     pub sections: Vec<SearchSection>,
