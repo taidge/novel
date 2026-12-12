@@ -53,3 +53,24 @@ fn missing_embeds_fail_the_build() {
     let error = DirNovel::new(temp.path()).build().err().unwrap();
     assert!(error.to_string().contains("missing.rs"));
 }
+
+#[test]
+fn fragments_follow_published_paths_and_ignore_context_free_navigation() {
+    let root = tempfile::tempdir().unwrap();
+    let docs = root.path().join("docs");
+    std::fs::create_dir_all(docs.join("docs")).unwrap();
+    std::fs::write(
+        root.path().join("novel.toml"),
+        "base='/docs/'\n[[theme.nav]]\ntext='Jump'\nurl='#main-content'",
+    )
+    .unwrap();
+    std::fs::write(
+        docs.join("foo.md"),
+        "<span id=target>Text</span>\n\n[Here](#target)",
+    )
+    .unwrap();
+    std::fs::write(docs.join("docs/foo.md"), "## Other").unwrap();
+    std::fs::write(docs.join("index.md"), "[Jump](/docs/foo#target)").unwrap();
+    let site = DirNovel::load(root.path()).unwrap().build().unwrap();
+    assert_eq!(site.dead_links(), Vec::<String>::new());
+}
