@@ -232,7 +232,7 @@ impl<S: Input + 'static> Novel for SiteBuilder<S> {
         let mut merged_nav = Vec::new();
         let mut merged_sidebar = HashMap::new();
 
-        let scopes = scope::build_scopes(&config, Path::new(""))?;
+        let scopes = scope::build_scopes(&config)?;
         let known_prefixes: Vec<String> = scopes
             .iter()
             .map(|s| s.prefix.clone())
@@ -253,6 +253,26 @@ impl<S: Input + 'static> Novel for SiteBuilder<S> {
             )?;
             if let (Some(dates), Some(root)) = (&git_dates, &physical) {
                 dates.apply(root, &mut br.pages);
+            }
+            // The root redirect can choose any language in the current version.
+            // Require a published landing page for each of its possible targets.
+            if scope.locale.is_some()
+                && scope.version.is_none_or(|v| {
+                    config
+                        .versions
+                        .as_ref()
+                        .is_some_and(|settings| is_current_version(settings, &v.code))
+                })
+            {
+                anyhow::ensure!(
+                    br.pages.iter().any(|p| p.route.route_path == "/")
+                        || br.list_pages.iter().any(|p| p.route_path == "/")
+                        || br.terms_pages.iter().any(|p| p.route_path == "/")
+                        || scoped.exists("index.html"),
+                    "Missing published landing page for locale redirect to {}/ (source: {})",
+                    scope.prefix,
+                    scope.root.display()
+                );
             }
             apply_scope(&mut br, &scope, &known_prefixes);
             if scope.default || render_scopes.is_empty() {
@@ -276,6 +296,7 @@ impl<S: Input + 'static> Novel for SiteBuilder<S> {
             active_plugins,
             &config,
             self.renderer.clone(),
+            crate::data::load_source_data(source, &files)?,
         )?;
 
         let plugin_count = active_plugins.len();

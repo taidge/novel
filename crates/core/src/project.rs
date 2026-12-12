@@ -9,6 +9,37 @@ pub fn docs_root(config: &SiteConfig, project_root: &Path) -> anyhow::Result<Pat
     resolve_project_relative_path(project_root, &config.docs_dir, "docs_dir")
 }
 
+/// Select a content directory relative to the docs root. Omitted selectors
+/// use the configured default locale and current documentation version.
+#[cfg(feature = "engine")]
+pub fn scope_dir(
+    config: &SiteConfig,
+    locale: Option<&str>,
+    version: Option<&str>,
+) -> anyhow::Result<PathBuf> {
+    let locale = locale.or_else(|| config.i18n.as_ref().map(|i| i.default_locale.as_str()));
+    let version = version.or_else(|| {
+        config.versions.as_ref().and_then(|v| {
+            v.items
+                .iter()
+                .find(|item| crate::scope::is_current_version(v, &item.code))
+                .map(|item| item.code.as_str())
+        })
+    });
+    crate::scope::build_scopes(config)?
+        .into_iter()
+        .find(|scope| {
+            scope.locale.map(|v| v.code.as_str()) == locale
+                && scope.version.map(|v| v.code.as_str()) == version
+        })
+        .map(|scope| scope.root)
+        .ok_or_else(|| {
+            anyhow::anyhow!(
+                "Unknown documentation scope for locale {locale:?} and version {version:?}"
+            )
+        })
+}
+
 /// Resolve the configured output and reject any overlap with source or publication state.
 pub fn output_dir(config: &SiteConfig, project_root: &Path) -> anyhow::Result<PathBuf> {
     let output = resolve_project_relative_path(project_root, &config.output_dir, "output_dir")?;

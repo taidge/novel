@@ -97,7 +97,14 @@ site.write_to("./output")?;
 | `theme()` | 替换主题配置 |
 | `with_theme()` | 通过闭包修改主题配置 |
 | `config()` | 替换整个 `SiteConfig` |
-| `project_root()` | 覆盖用于文件嵌入的项目根目录 |
+
+### 内容根目录与作用域
+
+构造时选择内容来源。`DirNovel::new("book/content")` 在调用 `.config(...)` 或 `.config_mut()` 后仍读取原目录。`DirNovel::load(root)` 在加载时解析一次项目配置中的 `docs_dir`。如需切换内容目录，请新建构建器。原有的 `.project_root(...)` 方法已移除。若文件嵌入需要从另一项目根目录解析，在该项目的 `novel.toml` 中设置相对的 `docs_dir`。
+
+`EmbedNovel::<Docs>::new().config(config)` 将嵌入文件视为文档根目录的内容。版本和语言目录、集合标记、导航、公开资源路径、`data/` 文件与磁盘构建使用相同的解析规则。只有磁盘文件有绝对路径和 Git 时间。
+
+配置中的语言和版本目录都必须包含文件，且当前版本和默认语言必须存在。当前版本的每种语言都需要可发布的首页，供根页面跳转。作用域缺失或 URL 前缀重复会在发布前中止构建。数据键同名（例如 `data/team.toml` 和 `data/team.json`）或冲突（例如 `data/team.json` 和 `data/team/member.json`）也会报错。
 
 ## `BuiltSite`
 

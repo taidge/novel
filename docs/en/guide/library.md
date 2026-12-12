@@ -97,7 +97,14 @@ Available builder methods:
 | `theme()` | Replace the theme config |
 | `with_theme()` | Mutate theme config via closure |
 | `config()` | Replace the entire `SiteConfig` |
-| `project_root()` | Override project root for file embeds |
+
+### Content roots and scopes
+
+Choose the input when constructing the builder. `DirNovel::new("book/content")` keeps reading from that directory even after `.config(...)` or `.config_mut()`. `DirNovel::load(root)` resolves `docs_dir` from the project configuration once. Create another builder to switch inputs. The former `.project_root(...)` setter has been removed. Put the desired relative `docs_dir` in the project's `novel.toml` when file embeds need a different project root.
+
+`EmbedNovel::<Docs>::new().config(config)` treats the embedded files as the contents of the documentation root. It uses the same version and language directories, collection markers, navigation, public asset paths and `data/` files as a directory build. Only physical files have absolute paths and Git timestamps.
+
+Every configured language and version directory must contain files. The configured current version and default language must exist. Each language of the current version needs a published home page for the root redirect. Missing scopes and conflicting route prefixes stop the build before publication. Data paths with the same key (such as `data/team.toml` and `data/team.json`) or overlapping keys (such as `data/team.json` and `data/team/member.json`) are rejected.
 
 ## The `BuiltSite`
 
