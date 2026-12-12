@@ -96,7 +96,7 @@ Available builder methods:
 | `site_url()` | Full URL for sitemap/RSS |
 | `theme()` | Replace the theme config |
 | `with_theme()` | Mutate theme config via closure |
-| `config()` | Replace the entire `SiteConfig` |
+| `config()` | Replace settings while keeping the selected input root |
 
 ### Content roots and scopes
 
