@@ -14,12 +14,21 @@ impl Plugin for PwaPlugin {
         &[crate::plugin::SiteOutput::Manifest]
     }
 
-    fn on_build_complete(&self, site: &BuiltSiteView) -> Vec<(String, Vec<u8>)> {
+    fn output(&self) -> Option<&dyn crate::plugin::OutputPlugin> {
+        Some(self)
+    }
+}
+
+impl crate::plugin::OutputPlugin for PwaPlugin {
+    fn generate_files(
+        &self,
+        site: &BuiltSiteView<'_>,
+    ) -> anyhow::Result<crate::plugin::OutputFiles> {
         if !site.config.pwa.enabled {
-            return vec![];
+            return Ok(vec![]);
         }
 
-        vec![
+        Ok(vec![
             (
                 "manifest.webmanifest".to_string(),
                 generate_manifest(site).into_bytes(),
@@ -28,7 +37,7 @@ impl Plugin for PwaPlugin {
                 "offline.html".to_string(),
                 generate_offline_html(site).into_bytes(),
             ),
-        ]
+        ])
     }
 }
 
@@ -208,7 +217,11 @@ mod tests {
             project_root: None,
         };
 
-        assert!(PwaPlugin.on_build_complete(&site).is_empty());
+        assert!(
+            crate::plugin::output_files(&PwaPlugin, &site)
+                .unwrap()
+                .is_empty()
+        );
     }
 
     #[test]
@@ -253,7 +266,7 @@ mod tests {
             project_root: None,
         };
 
-        let outputs = PwaPlugin.on_build_complete(&site);
+        let outputs = crate::plugin::output_files(&PwaPlugin, &site).unwrap();
         let names: Vec<&str> = outputs.iter().map(|(name, _)| name.as_str()).collect();
         assert_eq!(names, vec!["manifest.webmanifest", "offline.html"]);
     }

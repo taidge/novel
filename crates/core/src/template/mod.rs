@@ -611,3 +611,8 @@ mod tests {
         ));
     }
 }
+
+/// Helpers specific to the bundled renderer. Custom renderers own their backends.
+pub trait MiniJinjaHook: Send + Sync {
+    fn register(&self, env: &mut minijinja::Environment<'static>) -> anyhow::Result<()>;
+}

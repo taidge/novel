@@ -25,6 +25,11 @@ impl Plugin for CodeGroupPlugin {
         "code-group"
     }
 
+    fn content(&self) -> Option<&dyn crate::plugin::ContentPlugin> {
+        Some(self)
+    }
+}
+impl crate::plugin::ContentPlugin for CodeGroupPlugin {
     fn container_directives(&self) -> Vec<Box<dyn ContainerDirective>> {
         vec![Box::new(CodeGroupDirective)]
     }

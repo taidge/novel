@@ -12,14 +12,20 @@ impl Plugin for SearchIndexPlugin {
         &[crate::plugin::SiteOutput::Search]
     }
 
-    fn on_build_complete(&self, site: &BuiltSiteView) -> Vec<(String, Vec<u8>)> {
+    fn output(&self) -> Option<&dyn crate::plugin::OutputPlugin> {
+        Some(self)
+    }
+}
+
+impl crate::plugin::OutputPlugin for SearchIndexPlugin {
+    fn generate_files(
+        &self,
+        site: &BuiltSiteView<'_>,
+    ) -> anyhow::Result<crate::plugin::OutputFiles> {
         let idx = generate_search_index(site.content_pages());
-        match serde_json::to_string(&idx) {
-            Ok(json) => vec![("assets/search-index.json".to_string(), json.into_bytes())],
-            Err(e) => {
-                tracing::error!("Failed to serialize search index: {}", e);
-                vec![]
-            }
-        }
+        Ok(vec![(
+            "assets/search-index.json".into(),
+            serde_json::to_vec(&idx)?,
+        )])
     }
 }
