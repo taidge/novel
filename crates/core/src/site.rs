@@ -587,6 +587,14 @@ impl BuiltSite {
 
     // -- write to disk ------------------------------------------------------
 
+    /// Exercise the renderers, output hooks and asset writers in a disposable
+    /// directory. This does not publish or touch the configured destination.
+    /// As with `write_to`, plugins run their normal output callbacks.
+    pub fn check_output(&self) -> Result<()> {
+        let scratch = tempfile::tempdir()?;
+        self.write_generation(scratch.path(), None)
+    }
+
     /// Publish a complete generation. Rendering failures leave the previous output in place.
     pub fn write_to(&self, dir: impl AsRef<Path>) -> Result<()> {
         let output = dir.as_ref();
