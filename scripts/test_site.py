@@ -20,10 +20,9 @@ class Links(HTMLParser):
         self.hrefs = []
 
     def handle_starttag(self, tag, attrs):
-        if tag == "a":
-            href = dict(attrs).get("href")
-            if href:
-                self.hrefs.append(href)
+        attribute = {"a": "href", "link": "href", "script": "src", "img": "src"}.get(tag)
+        if attribute and (url := dict(attrs).get(attribute)):
+            self.hrefs.append(url)
 
 
 def check_links(directory):
