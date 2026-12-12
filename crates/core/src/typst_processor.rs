@@ -183,15 +183,20 @@ fn parse_typst_frontmatter(content: &str, source: &str) -> Result<(FrontMatter, 
 
 /// Compile a `.typ` file to HTML using the `typst` CLI.
 fn compile_to_html(file_path: &Path, root: &Path) -> Result<String> {
-    // Deterministic temp filename derived from the source path
-    let hash = fnv1a(file_path.to_string_lossy().as_bytes());
-    let temp_output = std::env::temp_dir().join(format!("novel_typst_{:016x}.html", hash));
-
+    // Ask Typst to emit HTML to this invocation's own stdout. Concurrent
+    // builds of the same source must not share an output file.
     let output = Command::new("typst")
-        .args(["compile", "--format", "html", "--root"])
+        .args([
+            "compile",
+            "--features",
+            "html",
+            "--format",
+            "html",
+            "--root",
+        ])
         .arg(root)
         .arg(file_path)
-        .arg(&temp_output)
+        .arg("-")
         .output()
         .map_err(|e| {
             anyhow::anyhow!(
@@ -202,7 +207,6 @@ fn compile_to_html(file_path: &Path, root: &Path) -> Result<String> {
 
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr);
-        let _ = std::fs::remove_file(&temp_output);
         anyhow::bail!(
             "typst compile failed for {}: {}",
             file_path.display(),
@@ -210,19 +214,7 @@ fn compile_to_html(file_path: &Path, root: &Path) -> Result<String> {
         );
     }
 
-    let html = std::fs::read_to_string(&temp_output)?;
-    let _ = std::fs::remove_file(&temp_output);
-    Ok(html)
-}
-
-/// FNV-1a hash for generating unique temp filenames.
-fn fnv1a(data: &[u8]) -> u64 {
-    let mut hash: u64 = 0xcbf29ce484222325;
-    for &byte in data {
-        hash ^= byte as u64;
-        hash = hash.wrapping_mul(0x100000001b3);
-    }
-    hash
+    Ok(String::from_utf8(output.stdout)?)
 }
 
 // ---------------------------------------------------------------------------
@@ -295,6 +287,38 @@ fn extract_first_h1(html: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn unsupported_typst_source_fails_instead_of_dropping_pages() {
+        use crate::{EmbedNovel, Novel};
+
+        #[derive(rust_embed::Embed)]
+        #[folder = "tests/fixtures/typst/"]
+        struct Docs;
+        let error = EmbedNovel::<Docs>::new().build().err().unwrap();
+        assert!(error.to_string().contains("intro.typ"));
+        assert!(error.to_string().contains("filesystem source"));
+    }
+
+    #[test]
+    fn concurrent_compilations_read_their_own_output() {
+        if !TypstProcessor::is_available() {
+            return;
+        }
+        let root = tempfile::tempdir().unwrap();
+        let file = root.path().join("page.typ");
+        std::fs::write(&file, "= Example").unwrap();
+        std::thread::scope(|threads| {
+            for _ in 0..2 {
+                threads.spawn(|| {
+                    let html = compile_to_html(&file, root.path()).unwrap();
+                    assert!(html.contains("Example"));
+                });
+            }
+        });
+        std::fs::write(&file, "#unknown_function()").unwrap();
+        assert!(compile_to_html(&file, root.path()).is_err());
+    }
 
     #[test]
     fn test_parse_typst_frontmatter() {
