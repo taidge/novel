@@ -39,7 +39,9 @@ impl Input for DirSource {
                 file: self.0.display().to_string(),
                 message: error.to_string(),
             })?;
-            if !entry.file_type().is_file() {
+            if !(entry.file_type().is_file()
+                || (entry.file_type().is_symlink() && entry.path().is_file()))
+            {
                 continue;
             }
             let path = entry.path();
