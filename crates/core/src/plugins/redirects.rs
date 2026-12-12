@@ -12,12 +12,20 @@ impl Plugin for RedirectsPlugin {
 
     fn on_build_complete(&self, site: &BuiltSiteView) -> Vec<(String, Vec<u8>)> {
         let mut files = Vec::new();
+        let render = |from: &str, to: &str| {
+            let target = if to.starts_with('/') {
+                crate::util::join_base_path(&site.config.base, to)
+            } else {
+                to.to_owned()
+            };
+            redirect_html(from, &target, site.config.site_url.as_deref())
+        };
 
         // Collect redirects from frontmatter aliases
         for page in site.pages {
             for alias in &page.frontmatter.aliases {
                 let target = &page.route.route_path;
-                let html = redirect_html(alias, target, site.config.site_url.as_deref());
+                let html = render(alias, target);
                 if let Some(path) = alias_to_file_path(alias) {
                     files.push((path, html.into_bytes()));
                 } else {
@@ -28,7 +36,7 @@ impl Plugin for RedirectsPlugin {
             // Handle redirect frontmatter (page itself redirects elsewhere)
             if let Some(ref redirect_to) = page.frontmatter.redirect {
                 let from = &page.route.route_path;
-                let html = redirect_html(from, redirect_to, site.config.site_url.as_deref());
+                let html = render(from, redirect_to);
                 // This overwrites the page's own output — the redirect takes priority
                 if let Some(path) = alias_to_file_path(from) {
                     files.push((path, html.into_bytes()));
@@ -40,7 +48,7 @@ impl Plugin for RedirectsPlugin {
 
         // Global redirects from config
         for (from, to) in &site.config.redirects {
-            let html = redirect_html(from, to, site.config.site_url.as_deref());
+            let html = render(from, to);
             if let Some(path) = alias_to_file_path(from) {
                 files.push((path, html.into_bytes()));
             } else {
@@ -75,7 +83,9 @@ fn alias_to_file_path(alias: &str) -> Option<String> {
 
 fn redirect_html(_from: &str, to: &str, site_url: Option<&str>) -> String {
     let canonical = match site_url {
-        Some(base) if to.starts_with('/') => format!("{}{}", base.trim_end_matches('/'), to),
+        Some(base) if to.starts_with('/') && !to.starts_with("//") => {
+            format!("{}{}", base.trim_end_matches('/'), to)
+        }
         None => to.to_string(),
         Some(_) => to.to_string(),
     };

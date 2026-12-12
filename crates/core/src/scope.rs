@@ -248,12 +248,12 @@ pub(crate) fn prefix_route(prefix: &str, route: &str) -> String {
     }
 }
 
-fn prefix_nav_items(nav: Vec<NavItem>, prefix: &str) -> Vec<NavItem> {
+fn prefix_nav_items(nav: Vec<NavItem>, prefix: &str, known_prefixes: &[String]) -> Vec<NavItem> {
     nav.into_iter()
         .map(|mut item| {
-            item.url = prefix_version_path(&item.url, prefix, &[]);
+            item.url = prefix_version_path(&item.url, prefix, known_prefixes);
             if let Some(ref mut active_match) = item.active_match {
-                *active_match = prefix_version_path(active_match, prefix, &[]);
+                *active_match = prefix_version_path(active_match, prefix, known_prefixes);
             }
             item
         })
@@ -263,6 +263,7 @@ fn prefix_nav_items(nav: Vec<NavItem>, prefix: &str) -> Vec<NavItem> {
 fn prefix_sidebar_map(
     sidebar: HashMap<String, Vec<SidebarItem>>,
     prefix: &str,
+    known_prefixes: &[String],
 ) -> HashMap<String, Vec<SidebarItem>> {
     if prefix.is_empty() {
         return sidebar;
@@ -271,20 +272,24 @@ fn prefix_sidebar_map(
         .into_iter()
         .map(|(key, items)| {
             (
-                prefix_route(prefix, &key),
-                prefix_sidebar_items(items, prefix),
+                prefix_version_path(&key, prefix, known_prefixes),
+                prefix_sidebar_items(items, prefix, known_prefixes),
             )
         })
         .collect()
 }
 
-fn prefix_sidebar_items(items: Vec<SidebarItem>, prefix: &str) -> Vec<SidebarItem> {
+fn prefix_sidebar_items(
+    items: Vec<SidebarItem>,
+    prefix: &str,
+    known_prefixes: &[String],
+) -> Vec<SidebarItem> {
     items
         .into_iter()
         .map(|item| match item {
             SidebarItem::Link { text, url } => SidebarItem::Link {
                 text,
-                url: prefix_version_path(&url, prefix, &[]),
+                url: prefix_version_path(&url, prefix, known_prefixes),
             },
             SidebarItem::Group {
                 text,
@@ -293,7 +298,7 @@ fn prefix_sidebar_items(items: Vec<SidebarItem>, prefix: &str) -> Vec<SidebarIte
             } => SidebarItem::Group {
                 text,
                 collapsed,
-                items: prefix_sidebar_items(items, prefix),
+                items: prefix_sidebar_items(items, prefix, known_prefixes),
             },
             SidebarItem::Divider => SidebarItem::Divider,
         })
@@ -306,8 +311,9 @@ pub(crate) fn apply_scope(
     known_prefixes: &[String],
 ) {
     let prefix = &scope.prefix;
-    result.nav = prefix_nav_items(std::mem::take(&mut result.nav), prefix);
-    result.sidebar = prefix_sidebar_map(std::mem::take(&mut result.sidebar), prefix);
+    result.nav = prefix_nav_items(std::mem::take(&mut result.nav), prefix, known_prefixes);
+    result.sidebar =
+        prefix_sidebar_map(std::mem::take(&mut result.sidebar), prefix, known_prefixes);
     for page in &mut result.pages {
         page.route.version = scope.version.map(|v| v.code.clone());
         page.route.locale = scope.locale.map(|l| l.code.clone());
@@ -329,6 +335,12 @@ pub(crate) fn apply_scope(
         }
 
         if !prefix.is_empty() {
+            if let Some(target) = &mut page.frontmatter.redirect {
+                *target = prefix_version_path(target, prefix, known_prefixes);
+            }
+            for alias in &mut page.frontmatter.aliases {
+                *alias = prefix_version_path(alias, prefix, known_prefixes);
+            }
             page.content_html =
                 rewrite_version_links_in_html(&page.content_html, prefix, known_prefixes);
             if let Some(ref mut summary) = page.summary_html {
@@ -409,7 +421,7 @@ fn prefix_version_path(path: &str, prefix: &str, known_prefixes: &[String]) -> S
     for known in known_prefixes {
         let exact = known.as_str();
         let nested = format!("{}/", known.trim_end_matches('/'));
-        if path == exact || path.starts_with(&nested) {
+        if path.split(['?', '#']).next() == Some(exact) || path.starts_with(&nested) {
             return path.to_string();
         }
     }
