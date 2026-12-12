@@ -47,7 +47,7 @@ fn front_matter_accepts_the_yaml_used_in_markdown_documents() {
 fn search_records_keep_the_browser_json_shape() {
     let record = serde_json::json!({
         "route_path": "/guide", "title": "Guide", "description": "Get started",
-        "headers": ["Setup"], "content": "Guide text",
+        "content": "Guide introduction",
         "sections": [{"anchor":"setup","heading":"Setup","content":"Install"}]
     });
     let entry: SearchIndexEntry = serde_json::from_value(record.clone()).unwrap();
