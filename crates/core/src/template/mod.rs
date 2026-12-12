@@ -359,10 +359,17 @@ impl TemplateEngine {
         if let Some(base) = &config.theme.edit_url
             && !page.route.relative_path.is_empty()
         {
+            let scope = crate::project::scope_dir(
+                config,
+                page.route.locale.as_deref(),
+                page.route.version.as_deref(),
+            )
+            .map_err(|e| NovelError::Config(e.to_string()))?;
+            let source = scope.join(&page.route.relative_path);
             ctx.edit_url = Some(format!(
                 "{}/{}",
                 base.trim_end_matches('/'),
-                page.route.relative_path
+                source.to_string_lossy().replace('\\', "/")
             ));
         }
         ctx.markdown_url = markdown_url(config, page);
