@@ -1,5 +1,6 @@
 use std::sync::LazyLock;
 
+use pulldown_cmark::{Event, Parser, Tag};
 use regex::Regex;
 
 use crate::plugin::ContainerDirective;
@@ -96,6 +97,12 @@ pub fn preprocess_containers(
     input: &str,
     custom_directives: &[Box<dyn ContainerDirective>],
 ) -> String {
+    if !input.contains(":::") && !input.contains("{badge:") {
+        return input.to_owned();
+    }
+    // The Markdown parser owns the rules for fence lengths, indentation and
+    // inline code delimiters. Its byte offsets refer to the original source.
+    let protected = code_ranges(input);
     // Build the regex dynamically to include custom directive names
     let mut type_names: Vec<&str> = vec![
         "tip", "warning", "caution", "danger", "info", "note", "details", "tabs", "steps",
@@ -124,7 +131,6 @@ pub fn preprocess_containers(
     let mut custom_body = String::new();
 
     // Tabs state
-    let mut _tab_index: usize = 0;
     let mut in_tab_panel = false;
     let mut tab_headers: Vec<String> = Vec::new();
     let mut tab_panels: Vec<String> = Vec::new();
@@ -135,8 +141,16 @@ pub fn preprocess_containers(
     let mut tabs_group_counter: usize = 0;
     let mut current_tabs_group: usize = 0;
 
-    for line in input.lines() {
-        if !in_container {
+    let mut offset = 0;
+    let mut ranges = protected.iter().peekable();
+    for raw in input.split_inclusive('\n') {
+        let line = raw.trim_end_matches(['\r', '\n']);
+        while ranges.peek().is_some_and(|range| range.end <= offset) {
+            ranges.next();
+        }
+        let literal = ranges.peek().is_some_and(|range| range.contains(&offset));
+        offset += raw.len();
+        if !in_container && !literal {
             if let Some(caps) = open_re.captures(line) {
                 let type_str = caps.get(1).unwrap().as_str();
                 let title_part = caps.get(2).map(|m| m.as_str().trim()).unwrap_or("");
@@ -147,7 +161,6 @@ pub fn preprocess_containers(
 
                     match ct {
                         ContainerType::Tabs => {
-                            _tab_index = 0;
                             in_tab_panel = false;
                             tab_headers.clear();
                             tab_panels.clear();
@@ -205,7 +218,7 @@ pub fn preprocess_containers(
                 }
                 continue;
             }
-        } else if close_re.is_match(line) {
+        } else if !literal && close_re.is_match(line) {
             // Closing a custom directive?
             if let Some(directive) = active_custom_directive.take() {
                 let rendered = directive.render(&custom_title, &custom_body);
@@ -255,14 +268,13 @@ pub fn preprocess_containers(
 
         // Handle tab content
         if matches!(&container_type, Some(ContainerType::Tabs)) {
-            if let Some(caps) = tab_header_re.captures(line) {
+            if !literal && let Some(caps) = tab_header_re.captures(line) {
                 let title = caps.get(1).unwrap().as_str().trim().to_string();
                 if in_tab_panel {
                     tab_panels.push(current_panel.clone());
                     current_panel.clear();
                 }
                 tab_headers.push(title);
-                _tab_index += 1;
                 in_tab_panel = true;
                 continue;
             }
@@ -320,8 +332,26 @@ pub fn preprocess_containers(
         }
     }
 
-    // Process inline badges: {badge:TYPE|TEXT} -> <span class="badge TYPE">TEXT</span>
+    if !output.contains("{badge:") {
+        return output;
+    }
+    // Container expansion changes offsets, so index the expanded text here.
+    let ranges = code_ranges(&output);
+    let mut ranges = ranges.iter().peekable();
     let result = BADGE_RE.replace_all(&output, |caps: &regex::Captures| {
+        let matched = caps.get(0).unwrap();
+        while ranges
+            .peek()
+            .is_some_and(|range| range.end <= matched.start())
+        {
+            ranges.next();
+        }
+        if ranges
+            .peek()
+            .is_some_and(|range| range.start < matched.end())
+        {
+            return matched.as_str().to_owned();
+        }
         // Safe: the regex has exactly 2 capture groups.
         let badge_type = caps.get(1).expect("regex has 2 groups").as_str();
         let badge_text = caps.get(2).expect("regex has 2 groups").as_str();
@@ -333,6 +363,15 @@ pub fn preprocess_containers(
     });
 
     result.into_owned()
+}
+
+fn code_ranges(input: &str) -> Vec<std::ops::Range<usize>> {
+    Parser::new(input)
+        .into_offset_iter()
+        .filter_map(|(event, range)| {
+            matches!(event, Event::Start(Tag::CodeBlock(_)) | Event::Code(_)).then_some(range)
+        })
+        .collect()
 }
 
 /// Render a tabs container to HTML with full WAI-ARIA markup.
@@ -442,6 +481,20 @@ mod tests {
         let input = "This is {badge:tip|New} feature\n";
         let output = preprocess_containers(input, &[]);
         assert!(output.contains(r#"<span class="badge badge-tip">New</span>"#));
+    }
+
+    #[test]
+    fn directives_inside_markdown_examples_remain_literal() {
+        let input = "~~~md\n::: tip\n{badge:info|x}\n:::\n~~~\n\n    {badge:tip|example}\n\n`{badge:tip|inline}`\n\n{badge:tip|real}\n";
+        let output = preprocess_containers(input, &[]);
+        assert!(output.starts_with(input.split("{badge:tip|real}").next().unwrap()));
+        assert!(output.contains(r#"<span class="badge badge-tip">real</span>"#));
+        let tabs = preprocess_containers(
+            "::: tabs\n== One\n```\n== Fake\n:::\n```\n== Two\n:::\n",
+            &[],
+        );
+        assert_eq!(tabs.matches("role=\"tab\"").count(), 2);
+        assert!(tabs.contains("== Fake\n:::\n"));
     }
 
     #[test]

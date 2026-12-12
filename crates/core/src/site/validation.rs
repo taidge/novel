@@ -73,19 +73,46 @@ impl super::BuiltSite {
         let base = crate::util::join_base_path(&self.config.base, "/");
         let base = base.trim_end_matches('/');
         let mut missing = BTreeSet::new();
+        let mut anchors = std::collections::HashMap::new();
+        static ID: std::sync::LazyLock<regex::Regex> =
+            std::sync::LazyLock::new(|| regex::Regex::new(r#"\sid=["']([^"']+)["']"#).unwrap());
+        for page in &self.pages {
+            let ids = ID
+                .captures_iter(&page.content_html)
+                .map(|caps| caps.get(1).unwrap().as_str())
+                .collect::<HashSet<_>>();
+            anchors.insert(page.route.route_path.trim_end_matches('/'), ids);
+        }
         let mut check = |reference: &str, owner: &str| {
-            if !reference.starts_with('/') || reference.starts_with("//") {
+            if (!reference.starts_with('/') && !reference.starts_with('#'))
+                || reference.starts_with("//")
+            {
                 return;
             }
             let path = reference.split(['?', '#']).next().unwrap_or(reference);
+            let path = if path.is_empty() { owner } else { path };
             let decoded = percent_encoding::percent_decode_str(path).decode_utf8_lossy();
             let path = decoded.as_ref();
-            let local = path
-                .strip_prefix(base)
-                .filter(|rest| rest.is_empty() || rest.starts_with('/'))
-                .unwrap_or(path);
-            if local.is_empty()
-                || local == "/"
+            let local = if routes.contains(path.trim_end_matches('/')) || assets.contains(path) {
+                path
+            } else {
+                path.strip_prefix(base)
+                    .filter(|rest| rest.is_empty() || rest.starts_with('/'))
+                    .unwrap_or(path)
+            };
+            if let Some((_, fragment)) = reference.split_once('#')
+                && !fragment.is_empty()
+                && let Some(ids) = anchors.get(local.trim_end_matches('/'))
+                && !ids.contains(
+                    percent_encoding::percent_decode_str(fragment)
+                        .decode_utf8_lossy()
+                        .as_ref(),
+                )
+            {
+                missing.insert(format!("{owner} -> {reference}"));
+                return;
+            }
+            if ((local.is_empty() || local == "/") && self.config.i18n.is_some())
                 || routes.contains(local.trim_end_matches('/'))
                 || assets.contains(local)
             {
@@ -95,6 +122,11 @@ impl super::BuiltSite {
         };
         for page in &self.pages {
             let owner = &page.route.route_path;
+            static FRAGMENT: std::sync::LazyLock<regex::Regex> =
+                std::sync::LazyLock::new(|| regex::Regex::new(r##"\shref="(#[^"]+)""##).unwrap());
+            for caps in FRAGMENT.captures_iter(&page.content_html) {
+                check(&caps[1], owner);
+            }
             for link in crate::markdown::collect_internal_links(&page.content_html) {
                 check(&link, owner);
             }
