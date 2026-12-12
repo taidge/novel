@@ -78,16 +78,16 @@ impl super::BuiltSite {
         let base = crate::util::join_base_path(&self.config.base, "/");
         let base = base.trim_end_matches('/');
         let mut missing = BTreeSet::new();
-        let mut anchors = std::collections::HashMap::new();
-        static ID: std::sync::LazyLock<regex::Regex> =
-            std::sync::LazyLock::new(|| regex::Regex::new(r#"\sid=["']([^"']+)["']"#).unwrap());
-        for page in &self.pages {
-            let ids = ID
-                .captures_iter(&page.content_html)
-                .map(|caps| caps.get(1).unwrap().as_str())
-                .collect::<HashSet<_>>();
-            anchors.insert(page.route.route_path.trim_end_matches('/'), ids);
-        }
+        // Render only pages targeted by a fragment, once per validation pass.
+        // The surrounding layout can supply targets absent from the Markdown.
+        let mut anchors: std::collections::HashMap<_, _> = self
+            .pages
+            .iter()
+            .map(|page| (page.route.route_path.trim_end_matches('/'), (page, None)))
+            .collect();
+        static ID: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+            regex::Regex::new(r#"(?i)\sid\s*=\s*["']([^"']+)["']"#).unwrap()
+        });
         let mut check = |reference: &str, owner: &str| {
             if (!reference.starts_with('/') && !reference.starts_with('#'))
                 || reference.starts_with("//")
@@ -107,14 +107,18 @@ impl super::BuiltSite {
             };
             if let Some((_, fragment)) = reference.split_once('#')
                 && !fragment.is_empty()
-                && let Some(ids) = anchors.get(local.trim_end_matches('/'))
-                && !ids.contains(
-                    percent_encoding::percent_decode_str(fragment)
-                        .decode_utf8_lossy()
-                        .as_ref(),
-                )
+                && let Some((page, cached)) = anchors.get_mut(local.trim_end_matches('/'))
             {
-                missing.insert(format!("{owner} -> {reference}"));
+                let ids = cached.get_or_insert_with(|| {
+                    let html = self.render_page(page);
+                    ID.captures_iter(html.as_deref().unwrap_or(&page.content_html))
+                        .map(|caps| caps[1].to_owned())
+                        .collect::<HashSet<_>>()
+                });
+                let decoded = percent_encoding::percent_decode_str(fragment).decode_utf8_lossy();
+                if !ids.contains(decoded.as_ref()) {
+                    missing.insert(format!("{owner} -> {reference}"));
+                }
                 return;
             }
             if ((local.is_empty() || local == "/") && self.config.i18n.is_some())
