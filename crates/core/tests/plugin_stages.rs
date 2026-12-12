@@ -6,8 +6,8 @@ use std::sync::{Arc, Mutex};
 use novel_core::config::SiteConfig;
 use novel_core::error::NovelError;
 use novel_core::plugin::{
-    BuiltSiteView, ContentPlugin, OutputFiles, OutputPlugin, PageInputs, Plugin, PluginResult,
-    PluginStage, ScopeInputs, VirtualPage,
+    BuiltSiteView, ContentPlugin, OutputFiles, OutputPlugin, PageInputs, PageObserver, Plugin,
+    PluginResult, PluginStage, ScopeInputs, VirtualPage,
 };
 use novel_core::{DirNovel, Novel};
 
@@ -25,6 +25,9 @@ impl Plugin for Trace {
         Ok(())
     }
     fn content(&self) -> Option<&dyn ContentPlugin> {
+        Some(self)
+    }
+    fn observer(&self) -> Option<&dyn PageObserver> {
         Some(self)
     }
     fn output(&self) -> Option<&dyn OutputPlugin> {
@@ -63,6 +66,18 @@ impl ContentPlugin for Trace {
             anyhow::bail!("generation failed")
         }
         Ok(vec![])
+    }
+}
+
+impl PageObserver for Trace {
+    fn on_page_built(&self, page: &novel_core::model::page::PageData) -> PluginResult<()> {
+        if self.fail == Some(PluginStage::PageBuilt)
+            && page.route.version.as_deref() == Some("v1")
+            && page.route.locale.as_deref() == Some("zh")
+        {
+            anyhow::bail!("observer rejected")
+        }
+        Ok(())
     }
 }
 
@@ -132,6 +147,7 @@ dir="chinese"
     for failure in [
         PluginStage::Markdown,
         PluginStage::GeneratePages,
+        PluginStage::PageBuilt,
         PluginStage::Output,
     ] {
         let error = run(Some(failure)).unwrap_err();
@@ -153,7 +169,7 @@ dir="chinese"
             assert_eq!(locale.as_deref(), Some("zh"));
             assert_eq!(version.as_deref(), Some("v1"));
         }
-        if failure == PluginStage::Markdown {
+        if matches!(failure, PluginStage::Markdown | PluginStage::PageBuilt) {
             assert_eq!(source_key.as_deref(), Some("older/chinese/index.md"));
         }
         assert_eq!(fs::read_to_string(&home).unwrap(), "last good generation");

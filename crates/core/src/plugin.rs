@@ -220,11 +220,30 @@ pub(crate) fn output_files(
     )
 }
 
-pub(crate) fn notify_page(plugin: &dyn Plugin, page: &PageData) -> NovelResult<()> {
+pub(crate) fn notify_page(
+    plugin: &dyn Plugin,
+    page: &PageData,
+    scopes: &[crate::scope::RenderScope],
+) -> NovelResult<()> {
     let Some(observer) = plugin.observer() else {
         return Ok(());
     };
+    let Err(error) = observer.on_page_built(page) else {
+        return Ok(());
+    };
     let route = &page.route;
+    let key = (!route.relative_path.is_empty()).then(|| {
+        scopes
+            .iter()
+            .find(|s| crate::scope::matches_route_prefix(&route.route_path, &s.prefix))
+            .map(|s| {
+                s.source_dir
+                    .join(&route.relative_path)
+                    .to_string_lossy()
+                    .replace(std::path::MAIN_SEPARATOR, "/")
+            })
+            .unwrap_or_else(|| route.relative_path.clone())
+    });
     let scope = ScopeInputs {
         locale: route.locale.as_deref(),
         version: route.version.as_deref(),
@@ -234,8 +253,8 @@ pub(crate) fn notify_page(plugin: &dyn Plugin, page: &PageData) -> NovelResult<(
         plugin,
         PluginStage::PageBuilt,
         Some(&scope),
-        (!route.relative_path.is_empty()).then_some(route.relative_path.as_str()),
-        observer.on_page_built(page),
+        key.as_deref(),
+        Err(error),
     )
 }
 
