@@ -253,6 +253,7 @@ mod tests {
         let nav = Vec::new();
         let sidebar = HashMap::new();
         let site = BuiltSiteView {
+            has_redirects: false,
             config: &config,
             pages: &pages,
             nav: &nav,
@@ -279,6 +280,7 @@ mod tests {
         let nav = Vec::new();
         let sidebar = HashMap::new();
         let site = BuiltSiteView {
+            has_redirects: false,
             config: &config,
             pages: &pages,
             nav: &nav,
@@ -308,6 +310,7 @@ mod tests {
         let nav = Vec::new();
         let sidebar = HashMap::new();
         let site = BuiltSiteView {
+            has_redirects: false,
             config: &config,
             pages: &pages,
             nav: &nav,
@@ -331,6 +334,7 @@ mod tests {
         let nav = Vec::new();
         let sidebar = HashMap::new();
         let site = BuiltSiteView {
+            has_redirects: false,
             config: &config,
             pages: &pages,
             nav: &nav,
@@ -352,6 +356,7 @@ mod tests {
         let nav = Vec::new();
         let sidebar = HashMap::new();
         let site = BuiltSiteView {
+            has_redirects: false,
             config: &config,
             pages: &pages,
             nav: &nav,

@@ -57,6 +57,8 @@ fn offline_revision_follows_rendered_bytes_and_static_assets() {
     fs::create_dir(&docs).unwrap();
     fs::write(docs.join("index.md"), "# Home").unwrap();
     let mut builder = DirNovel::new(&docs).with_standard_plugins();
+    fs::create_dir(docs.join("assets")).unwrap();
+    fs::write(docs.join("assets/theme#dark.css"), "body{}").unwrap();
     builder.config_mut().pwa.enabled = true;
     builder.config_mut().theme.footer = Some("before".into());
     let out = root.path().join("dist");
@@ -64,6 +66,7 @@ fn offline_revision_follows_rendered_bytes_and_static_assets() {
     let site = builder.build().unwrap();
     site.write_to(&out).unwrap();
     let before = read();
+    assert!(before.contains("theme%23dark.css"));
     assert!(before.contains("search-index.json"));
     site.write_to(&out).unwrap();
     assert_eq!(before, read());
@@ -74,4 +77,16 @@ fn offline_revision_follows_rendered_bytes_and_static_assets() {
     fs::write(docs.join("banner.svg"), "<svg/>").unwrap();
     builder.build().unwrap().write_to(&out).unwrap();
     assert_ne!(after, read());
+}
+
+#[test]
+fn redirects_without_an_output_plugin_keep_search_content() {
+    let root = tempfile::tempdir().unwrap();
+    fs::write(
+        root.path().join("index.md"),
+        "---\nredirect: /other\n---\n# StillHere",
+    )
+    .unwrap();
+    let site = DirNovel::new(root.path()).build().unwrap();
+    assert!(site.search_index_json().unwrap().contains("StillHere"));
 }

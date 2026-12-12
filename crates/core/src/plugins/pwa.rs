@@ -90,7 +90,16 @@ pub(crate) fn generate_service_worker(
         if (path.starts_with("assets/") && (path.ends_with(".css") || path.ends_with(".js")))
             || (path == "assets/search-index.json" && site.config.pwa.cache_search_index)
         {
-            urls.push(with_base(site, &path));
+            const ESCAPE: &percent_encoding::AsciiSet = &percent_encoding::CONTROLS
+                .add(b' ')
+                .add(b'#')
+                .add(b'?')
+                .add(b'%')
+                .add(b'"')
+                .add(b'<')
+                .add(b'>');
+            let encoded = percent_encoding::utf8_percent_encode(&path, ESCAPE).to_string();
+            urls.push(with_base(site, &encoded));
         }
     }
     for page in site.content_pages() {
@@ -191,6 +200,7 @@ mod tests {
         let nav = Vec::new();
         let sidebar = std::collections::HashMap::new();
         let site = BuiltSiteView {
+            has_redirects: false,
             config: &config,
             pages: &[],
             nav: &nav,
@@ -206,6 +216,7 @@ mod tests {
         let config = SiteConfig::default();
         let sidebar = std::collections::HashMap::new();
         let site = BuiltSiteView {
+            has_redirects: false,
             config: &config,
             pages: &[],
             nav: &[],
@@ -234,6 +245,7 @@ mod tests {
         let nav = Vec::new();
         let sidebar = std::collections::HashMap::new();
         let site = BuiltSiteView {
+            has_redirects: false,
             config: &config,
             pages: &[],
             nav: &nav,

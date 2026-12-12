@@ -579,6 +579,7 @@ impl BuiltSite {
     /// Create a `BuiltSiteView` for plugin consumption.
     fn as_view(&self) -> BuiltSiteView<'_> {
         BuiltSiteView {
+            has_redirects: self.has_redirects,
             config: &self.config,
             pages: &self.pages,
             nav: &self.nav,

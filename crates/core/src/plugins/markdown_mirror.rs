@@ -102,6 +102,7 @@ mod tests {
         let nav = Vec::new();
         let sidebar = std::collections::HashMap::new();
         let site = BuiltSiteView {
+            has_redirects: false,
             config: &config,
             pages: &[],
             nav: &nav,
