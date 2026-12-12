@@ -64,6 +64,13 @@ try {
         Write-Err "failed to download $asset. Does this release include a build for $target?"
     }
 
+    $manifest = (Invoke-WebRequest -UseBasicParsing -Uri "https://github.com/$Repo/releases/download/$Tag/SHA256SUMS").Content
+    if ($manifest -is [byte[]]) { $manifest = [Text.Encoding]::UTF8.GetString($manifest) }
+    $expected = (Get-FileHash -Algorithm SHA256 -LiteralPath $archivePath).Hash
+    if (($manifest -split "\r?\n") -notcontains "$expected  $asset") {
+        Write-Err "checksum verification failed for $asset"
+    }
+
     Write-Info "extracting"
     Expand-Archive -Path $archivePath -DestinationPath $tmp -Force
     $stage   = Join-Path $tmp "novel-v$Version-$target"
