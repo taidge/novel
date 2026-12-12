@@ -7,6 +7,12 @@ description: 理解 Novel 的文件路由、输出路径、干净 URL 和重定�
 
 Novel 使用基于文件的路由。`docs/` 目录下的每个 `.md` 文件都会自动成为一个页面。
 
+## 创建页面
+
+运行 `novel new guide/first-page --description "安装工具"` 创建 Markdown 页面。初始项目采用自动侧栏排序，新页面会直接显示。若已自定义 `_meta.json`，请将页面加入该列表。
+
+路径相对于默认语言和当前文档版本的目录。可用 `--locale zh --version v1` 按代码选择其他已配置的语言和版本。命令会显示文件位置和 URL，遇到未知代码或已有文件会拒绝创建。
+
 ## 约定
 
 | 文件路径 | 路由 URL |
