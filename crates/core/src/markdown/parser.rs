@@ -269,15 +269,7 @@ impl MarkdownProcessor {
                         if let Some(ref project_root) = self.project_root
                             && let Some(embed) = parse_file_embed(&code_info)
                         {
-                            match read_embedded_file(&embed, file_dir, project_root) {
-                                Ok(file_content) => {
-                                    code_content = file_content;
-                                }
-                                Err(e) => {
-                                    tracing::warn!("Failed to embed file: {}", e);
-                                    code_content = format!("Error embedding file: {}", e);
-                                }
-                            }
+                            code_content = read_embedded_file(&embed, file_dir, project_root)?;
                         }
 
                         // Parse title from info string
@@ -612,13 +604,14 @@ fn unique_heading_id(text: &str, seen: &mut HashMap<String, usize>) -> String {
     if base.is_empty() {
         base = "section".to_string();
     }
-    let count = seen.entry(base.clone()).or_insert(0);
-    *count += 1;
-    if *count == 1 {
-        base
-    } else {
-        format!("{}-{}", base, count)
+    let mut candidate = base.clone();
+    while seen.contains_key(&candidate) {
+        let count = seen.get_mut(&base).expect("base slug is reserved");
+        *count += 1;
+        candidate = format!("{base}-{count}");
     }
+    seen.insert(candidate.clone(), 1);
+    candidate
 }
 
 /// Parse title="..." from code fence info string
