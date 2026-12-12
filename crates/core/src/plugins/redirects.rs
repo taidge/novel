@@ -10,6 +10,10 @@ impl Plugin for RedirectsPlugin {
         "redirects"
     }
 
+    fn outputs(&self) -> &'static [crate::plugin::SiteOutput] {
+        &[crate::plugin::SiteOutput::Redirects]
+    }
+
     fn on_build_complete(&self, site: &BuiltSiteView) -> Vec<(String, Vec<u8>)> {
         let mut files = Vec::new();
         let render = |from: &str, to: &str| {

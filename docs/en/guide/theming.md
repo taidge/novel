@@ -16,7 +16,7 @@ Customization is layered. Pick the highest level that still does what you need:
 | 3. Custom CSS | Arbitrary stylesheet loaded after the defaults | Low |
 | 4. Template overrides | Replace individual templates in your `templates/` dir | Medium |
 | 5. Theme pack | Ship a reusable folder of templates + CSS + assets | Medium |
-| 6. Engine swap | Use Tera or Handlebars instead of MiniJinja | Medium |
+| 6. Rendering | Supply a custom renderer in Rust | Medium |
 
 ## 1. Built-in options
 
@@ -263,15 +263,7 @@ Only `templates/` inside a pack is resolved automatically. If your pack has CSS,
 
 ## 6. Switching template engines
 
-MiniJinja is the default. If you prefer Tera or Handlebars syntax, enable the matching cargo feature on `novel-core` and set `template_engine`:
-
-```toml title="novel.toml"
-template_engine = "tera"        # or "handlebars" or "minijinja" (default)
-```
-
-Each engine has its own built-in template set under `crates/core/templates_tera/` and `crates/core/templates_hbs/`. Overrides in your project `templates/` folder must match the syntax of the engine you pick.
-
-Novel 0.8 uses MiniJinja 3 and Tera 2. Check custom templates against the selected engine when upgrading. The Tera renderer registers the date, URL encoding, and JSON filters used by existing themes.
+Novel ships one MiniJinja theme. Applications can implement `novel_core::template::TemplateRenderer` and pass it to `with_renderer`. For existing Tera or Handlebars sites, move the backend into the host application or convert your templates to MiniJinja. Remove the old engine feature and `template_engine` setting.
 
 ## 7. Custom assets (CSS / JS)
 

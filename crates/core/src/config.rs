@@ -41,7 +41,7 @@ pub struct SiteConfig {
     /// Enable asset fingerprinting (content hash in CSS/JS filenames)
     #[serde(default)]
     pub asset_fingerprint: bool,
-    /// Template engine: "minijinja" (default), "tera", "handlebars"
+    /// Built-in theme engine ("minijinja"). A host renderer may override it.
     #[serde(default = "default_template_engine")]
     pub template_engine: String,
     /// Internationalization configuration
