@@ -140,33 +140,23 @@ impl MiniJinjaRenderer {
             Value::from(url)
         });
 
-        let base_for_set = base.clone();
+        let variants = if let Some(root) = project_root.filter(|_| !config.images.sizes.is_empty())
+        {
+            let docs = crate::project::docs_root(config, root)
+                .map_err(|error| NovelError::Config(error.to_string()))?;
+            crate::assets::images::variants(&config.images, &docs)
+                .map_err(|error| NovelError::Config(format!("images: {error:#}")))?
+        } else {
+            Default::default()
+        };
         env.add_function("image_set", move |path: String, sizes: Vec<u32>| -> Value {
-            let stem_dot_ext = std::path::Path::new(&path)
-                .file_name()
-                .and_then(|s| s.to_str())
-                .unwrap_or("");
-            let (stem, ext) = match stem_dot_ext.rsplit_once('.') {
-                Some((s, e)) => (s, e),
-                None => (stem_dot_ext, ""),
-            };
-            let parent = std::path::Path::new(&path)
-                .parent()
-                .and_then(|p| p.to_str())
-                .unwrap_or("");
-            let trimmed_base = base_for_set.trim_end_matches('/');
-            let parts: Vec<String> = sizes
-                .iter()
-                .map(|w| {
-                    let url = if parent.is_empty() {
-                        format!("{}/_resized/{}-{}.{}", trimmed_base, stem, w, ext)
-                    } else {
-                        format!(
-                            "{}/_resized/{}/{}-{}.{}",
-                            trimmed_base, parent, stem, w, ext
-                        )
-                    };
-                    format!("{} {}w", url, w)
+            let parts: Vec<_> = variants
+                .get(path.trim_start_matches('/'))
+                .into_iter()
+                .flatten()
+                .filter(|(width, _)| sizes.contains(width))
+                .map(|(width, file)| {
+                    format!("{} {width}w", crate::util::join_base_path(&base, file))
                 })
                 .collect();
             Value::from(parts.join(", "))
