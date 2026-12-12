@@ -2,12 +2,13 @@
 //! JSON value keyed by file stem (and subdirectory). Made available to
 //! templates via `site_data` in the render context.
 
+use std::collections::BTreeMap;
 use std::path::Path;
 
 use serde_json::{Map, Value};
-use walkdir::WalkDir;
 
 use crate::error::{NovelError, NovelResult};
+use crate::source::{DirSource, Input};
 
 /// Load all data files under `<docs_root>/data/`. Returns a JSON object
 /// where keys are file stems (subdirectories nest deeper).
@@ -19,69 +20,75 @@ pub fn load_data(docs_root: &Path) -> NovelResult<Value> {
         return Ok(Value::Object(Map::new()));
     }
 
+    let source = DirSource(data_dir);
+    let files = source
+        .list_files()?
+        .into_iter()
+        .map(|key| format!("data/{key}"))
+        .collect::<Vec<_>>();
+    load_source_data(&DirSource(docs_root.to_owned()), &files)
+}
+
+/// Resolve ownership before parsing values. A scalar or object loaded from a
+/// file owns its entire subtree, independent of the underlying storage order.
+pub(crate) fn load_source_data(source: &dyn Input, files: &[String]) -> NovelResult<Value> {
+    let mut keys = BTreeMap::new();
+    for file in files {
+        let Some(relative) = file.strip_prefix("data/") else {
+            continue;
+        };
+        let Some((key, "toml" | "json")) = relative.rsplit_once('.') else {
+            continue;
+        };
+        if let Some(previous) = keys.insert(key, file) {
+            return Err(collision(file, previous));
+        }
+    }
+
     let mut root = Map::new();
-    for entry in WalkDir::new(&data_dir) {
-        let entry = entry.map_err(|error| NovelError::Data {
-            file: data_dir.display().to_string(),
+    for (key, file) in &keys {
+        for (end, _) in key.match_indices('/') {
+            if let Some(owner) = keys.get(&key[..end]) {
+                return Err(collision(file, owner));
+            }
+        }
+        let raw = source.read_to_string(file)?;
+        let value = if file.ends_with(".toml") {
+            let value: toml::Value =
+                toml::from_str(&raw).map_err(|error: toml::de::Error| NovelError::Data {
+                    file: file.to_string(),
+                    message: error.to_string(),
+                })?;
+            serde_json::to_value(value)
+        } else {
+            serde_json::from_str(&raw)
+        }
+        .map_err(|error| NovelError::Data {
+            file: file.to_string(),
             message: error.to_string(),
         })?;
-        if !entry.file_type().is_file() {
-            continue;
-        }
-        let path = entry.path();
-        let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("");
-        let value: Value = match ext {
-            "toml" => {
-                let s = std::fs::read_to_string(path)?;
-                let v: toml::Value = toml::from_str(&s).map_err(|e| NovelError::Data {
-                    file: path.display().to_string(),
-                    message: e.to_string(),
-                })?;
-                serde_json::to_value(v).map_err(|e| NovelError::Data {
-                    file: path.display().to_string(),
-                    message: e.to_string(),
-                })?
-            }
-            "json" => {
-                let s = std::fs::read_to_string(path)?;
-                serde_json::from_str(&s).map_err(|e| NovelError::Data {
-                    file: path.display().to_string(),
-                    message: e.to_string(),
-                })?
-            }
-            _ => continue,
-        };
 
-        // Build nested key path from path relative to data_dir
-        let rel = path.strip_prefix(&data_dir).unwrap_or(path);
-        let mut segments: Vec<String> = rel
-            .components()
-            .filter_map(|c| c.as_os_str().to_str().map(String::from))
-            .collect();
-        if let Some(last) = segments.last_mut() {
-            // strip extension
-            if let Some(stem) = Path::new(last).file_stem().and_then(|s| s.to_str()) {
-                *last = stem.to_string();
+        let mut parent = &mut root;
+        let mut parts = key.split('/').peekable();
+        while let Some(part) = parts.next() {
+            if parts.peek().is_none() {
+                parent.insert(part.into(), value);
+                break;
             }
+            parent = parent
+                .entry(part)
+                .or_insert_with(|| Value::Object(Map::new()))
+                .as_object_mut()
+                .expect("ancestor key conflicts already checked");
         }
-        insert_nested(&mut root, &segments, value);
     }
     Ok(Value::Object(root))
 }
 
-fn insert_nested(map: &mut Map<String, Value>, keys: &[String], value: Value) {
-    if keys.is_empty() {
-        return;
-    }
-    if keys.len() == 1 {
-        map.insert(keys[0].clone(), value);
-        return;
-    }
-    let entry = map
-        .entry(keys[0].clone())
-        .or_insert_with(|| Value::Object(Map::new()));
-    if let Value::Object(inner) = entry {
-        insert_nested(inner, &keys[1..], value);
+fn collision(file: &str, previous: &str) -> NovelError {
+    NovelError::Data {
+        file: file.into(),
+        message: format!("conflicting site data key with {previous}"),
     }
 }
 

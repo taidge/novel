@@ -31,7 +31,7 @@ pub(crate) struct BuildResult {
 /// `project_root` is `Some` for filesystem-backed builds (enables file-embed
 /// resolution) and `None` for embed-backed builds.
 pub(crate) fn build_pages(
-    source: &dyn DocsSource,
+    source: &DocsSource<'_>,
     config: &SiteConfig,
     project_root: Option<&Path>,
     source_root: Option<&Path>,
@@ -64,8 +64,8 @@ pub(crate) fn build_pages(
 
     // Check typst CLI availability once if there are .typ files
     info!("Scanning routes...");
-    let files = source.list_files();
-    let routes = scan_routes(&files, source_root)?;
+    let files = &source.files;
+    let routes = scan_routes(files, source_root)?;
     info!("Found {} routes", routes.len());
 
     if let Some(route) = routes.iter().find(|r| r.relative_path.ends_with(".typ")) {
@@ -162,7 +162,7 @@ pub(crate) fn build_pages(
         )));
     }
 
-    let collections = crate::content::discover_collections(source, &files)?;
+    let collections = crate::content::discover_collections(source, files)?;
     let now = time::OffsetDateTime::now_utc();
     let mut hidden_routes = std::collections::HashSet::new();
     let mut retain_published = |page: &mut ParsedPage| {

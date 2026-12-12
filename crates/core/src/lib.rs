@@ -61,4 +61,6 @@ mod typst_processor;
 mod util;
 
 #[cfg(feature = "engine")]
-pub use site::{BuiltSite, CSS_CONTENT, DirNovel, EmbedNovel, JS_CONTENT, Novel, clean_output};
+pub use site::{
+    BuiltSite, CSS_CONTENT, DirNovel, EmbedNovel, JS_CONTENT, Novel, SiteBuilder, clean_output,
+};

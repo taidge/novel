@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use crate::config::{LocaleConfig, SiteConfig, VersionConfig, VersioningConfig};
@@ -22,23 +22,51 @@ pub(crate) struct RenderScope {
     pub nav: Vec<NavItem>,
 }
 
-pub(crate) fn build_scopes<'a>(
-    site: &'a SiteConfig,
-    root: &Path,
-) -> anyhow::Result<Vec<BuildScope<'a>>> {
+pub(crate) fn build_scopes(site: &SiteConfig) -> anyhow::Result<Vec<BuildScope<'_>>> {
+    let root = Path::new("");
     let mut versions = vec![(None, root.to_path_buf(), String::new(), true)];
-    if let Some(settings) = site.versions.as_ref().filter(|v| !v.items.is_empty()) {
+    if let Some(settings) = &site.versions {
+        anyhow::ensure!(
+            settings
+                .items
+                .iter()
+                .any(|v| is_current_version(settings, &v.code)),
+            "Current documentation version {:?} is not configured",
+            settings.current
+        );
+        let mut codes = HashSet::new();
         versions.clear();
         for version in &settings.items {
-            if version.code.trim().is_empty() {
-                anyhow::bail!("Documentation version code is empty");
-            }
+            validate_code("version", &version.code, &mut codes)?;
+            let path = version_route_prefix(settings, version);
+            anyhow::ensure!(
+                !path.contains(['?', '#', '\\'])
+                    && !path.split('/').any(|c| matches!(c, "." | ".."))
+                    && !path.contains("//"),
+                "Invalid documentation version prefix: {path}"
+            );
             versions.push((
                 Some(version),
                 crate::util::safe_join_relative(root, version_dir(version))?,
-                version_route_prefix(settings, version),
+                path,
                 is_current_version(settings, &version.code),
             ));
+        }
+    }
+    if let Some(i18n) = &site.i18n {
+        anyhow::ensure!(
+            i18n.locales.iter().any(|l| l.code == i18n.default_locale),
+            "Default locale {:?} is not configured",
+            i18n.default_locale
+        );
+        let mut codes = HashSet::new();
+        for locale in &i18n.locales {
+            validate_code("locale", &locale.code, &mut codes)?;
+            anyhow::ensure!(
+                !locale.dir.trim().is_empty(),
+                "Missing directory for locale {}",
+                locale.code
+            );
         }
     }
     let mut scopes = Vec::new();
@@ -65,7 +93,30 @@ pub(crate) fn build_scopes<'a>(
             });
         }
     }
+    let mut prefixes = HashSet::new();
+    for scope in &scopes {
+        anyhow::ensure!(
+            prefixes.insert(&scope.prefix),
+            "Duplicate documentation route prefix: {:?}",
+            scope.prefix
+        );
+    }
     Ok(scopes)
+}
+
+fn validate_code(kind: &str, code: &str, codes: &mut HashSet<String>) -> anyhow::Result<()> {
+    anyhow::ensure!(
+        !code.is_empty()
+            && !matches!(code, "." | "..")
+            && !code.contains(['/', '\\', '?', '#'])
+            && !code.contains(char::is_whitespace),
+        "Invalid {kind} code: {code:?}"
+    );
+    anyhow::ensure!(
+        codes.insert(code.to_ascii_lowercase()),
+        "Duplicate {kind} code: {code}"
+    );
+    Ok(())
 }
 
 pub(crate) fn rewrite_base_links_in_html(html: &str, base: &str) -> String {

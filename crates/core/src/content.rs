@@ -24,7 +24,7 @@ pub struct Collection {
 ///
 /// A malformed `_collection.toml` is a hard data error.
 pub fn discover_collections(
-    source: &dyn DocsSource,
+    source: &DocsSource<'_>,
     files: &[String],
 ) -> NovelResult<HashMap<String, Collection>> {
     let mut collections = HashMap::new();

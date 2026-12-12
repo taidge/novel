@@ -132,8 +132,8 @@ pub struct RenderContext<'a> {
 
 /// Trait for pluggable template engine backends.
 ///
-/// Pass an implementation to [`DirNovel::with_renderer`](crate::DirNovel::with_renderer)
-/// or [`EmbedNovel::with_renderer`](crate::EmbedNovel::with_renderer) to render a site.
+/// Pass an implementation to [`with_renderer`](crate::SiteBuilder::with_renderer)
+/// on either [`crate::DirNovel`] or [`crate::EmbedNovel`] to render a site.
 /// The renderer receives a template name and a serializable context,
 /// and must return the rendered HTML string.
 ///
@@ -162,7 +162,17 @@ impl TemplateEngine {
         plugins: &[Box<dyn Plugin>],
         config: &SiteConfig,
     ) -> NovelResult<Self> {
-        Self::for_build(project_root, plugins, config, None)
+        // Load data files from <project_root>/<docs_root>/data/ if available.
+        let site_data = match project_root {
+            Some(root) => {
+                let docs_root = crate::project::docs_root(config, root)
+                    .map_err(|e| NovelError::Config(e.to_string()))?;
+                crate::data::load_data(&docs_root)?
+            }
+            None => serde_json::Value::Object(Default::default()),
+        };
+
+        Self::for_build(project_root, plugins, config, None, site_data)
     }
 
     pub(crate) fn for_build(
@@ -170,6 +180,7 @@ impl TemplateEngine {
         plugins: &[Box<dyn Plugin>],
         config: &SiteConfig,
         custom: Option<Arc<dyn TemplateRenderer>>,
+        site_data: serde_json::Value,
     ) -> NovelResult<Self> {
         config
             .validate_assets()
@@ -208,16 +219,6 @@ impl TemplateEngine {
             )
         } else {
             ("style.css".to_string(), "main.js".to_string())
-        };
-
-        // Load data files from <project_root>/<docs_root>/data/ if available.
-        let site_data = match project_root {
-            Some(root) => {
-                let docs_root = crate::project::docs_root(config, root)
-                    .map_err(|e| NovelError::Config(e.to_string()))?;
-                crate::data::load_data(&docs_root)?
-            }
-            None => serde_json::Value::Object(Default::default()),
         };
 
         Ok(Self {
