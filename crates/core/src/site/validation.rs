@@ -90,7 +90,7 @@ impl super::BuiltSite {
             })
             .collect();
         static ID: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
-            regex::Regex::new(r#"(?i)\sid\s*=\s*["']([^"']+)["']"#).unwrap()
+            regex::Regex::new(r#"(?i)\sid\s*=\s*["']?([^\s"'<>]+)"#).unwrap()
         });
         let mut check = |reference: &str, owner: &str| {
             if (!reference.starts_with('/') && !reference.starts_with('#'))
@@ -102,7 +102,7 @@ impl super::BuiltSite {
             let path = if path.is_empty() { owner } else { path };
             let decoded = percent_encoding::percent_decode_str(path).decode_utf8_lossy();
             let path = decoded.as_ref();
-            let local = if routes.contains(path.trim_end_matches('/')) || assets.contains(path) {
+            let local = if reference.starts_with('#') {
                 path
             } else {
                 path.strip_prefix(base)
@@ -160,13 +160,17 @@ impl super::BuiltSite {
         }
         if self.scopes.is_empty() {
             for item in &self.nav {
-                check(&item.url, "navigation");
+                if !item.url.starts_with('#') {
+                    check(&item.url, "navigation");
+                }
             }
         }
         for scope in &self.scopes {
             let owner = format!("navigation {}", scope.prefix);
             for item in &scope.nav {
-                check(&item.url, &owner);
+                if !item.url.starts_with('#') {
+                    check(&item.url, &owner);
+                }
             }
         }
         fn visit(items: &[crate::model::navigation::SidebarItem], check: &mut impl FnMut(&str)) {
@@ -181,7 +185,11 @@ impl super::BuiltSite {
             }
         }
         for (section, items) in &self.sidebar {
-            visit(items, &mut |url| check(url, section));
+            visit(items, &mut |url| {
+                if !url.starts_with('#') {
+                    check(url, section);
+                }
+            });
         }
         missing.into_iter().collect()
     }
