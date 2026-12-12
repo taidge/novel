@@ -96,7 +96,7 @@ site.write_to("./output")?;
 | `site_url()` | 用于 sitemap / RSS 的完整 URL |
 | `theme()` | 替换主题配置 |
 | `with_theme()` | 通过闭包修改主题配置 |
-| `config()` | 替换整个 `SiteConfig` |
+| `config()` | 替换设置并保留原内容根目录 |
 
 ### 内容根目录与作用域
 
