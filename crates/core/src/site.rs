@@ -27,7 +27,7 @@ use crate::{assets, build_summary, fs_retry, git_dates, plugins, routing, scope,
 /// Clean the configured output, coordinating with any concurrent publication.
 pub fn clean_output(config: &SiteConfig, project_root: &Path) -> Result<()> {
     let output = crate::project::output_dir(config, project_root)?;
-    fs_retry::clean(&output)
+    fs_retry::clean(&output, project_root)
 }
 
 /// Static asset contents
@@ -690,7 +690,7 @@ impl BuiltSite {
         if let Some(root) = &self.project_root {
             crate::project::check_output_location(&self.config, root, output)?;
         }
-        fs_retry::publish(output, |stage| {
+        fs_retry::publish(output, self.project_root.as_deref(), |stage| {
             let previous = build_summary::BuildSummary::read_previous(output);
             self.write_generation(stage, previous.as_ref())
         })?;
