@@ -58,7 +58,7 @@ pub fn generate_llms_txt(site: &BuiltSiteView) -> String {
     out.push_str("\n## Full Context\n\n");
     out.push_str(&format!(
         "- [llms-full.txt]({}): Complete documentation text.\n",
-        site_resource_url(site, "/llms-full.txt")
+        page_url(site, "/llms-full.txt")
     ));
 
     out
@@ -66,9 +66,9 @@ pub fn generate_llms_txt(site: &BuiltSiteView) -> String {
 
 /// Generate a single-file Markdown/plain-text context dump for AI tools.
 ///
-/// For filesystem-backed builds this prefers the source Markdown with
+/// For disk and embedded builds this prefers the original Markdown with
 /// frontmatter removed, preserving author-written code fences and prose. For
-/// embedded or virtual pages where source Markdown is unavailable, it falls
+/// Typst or virtual pages where source Markdown is unavailable, it falls
 /// back to stripped rendered HTML.
 pub fn generate_llms_full_txt(site: &BuiltSiteView) -> String {
     let pages = public_pages(site);
@@ -100,8 +100,10 @@ pub fn generate_llms_full_txt(site: &BuiltSiteView) -> String {
             out.push_str(&format!("Updated: {}\n", one_line(date)));
         }
 
-        let body = read_markdown_source(site, page)
-            .map(|raw| markdown_without_frontmatter(&raw))
+        let body = page
+            .markdown_source
+            .as_deref()
+            .map(markdown_without_frontmatter)
             .unwrap_or_else(|| strip_html_tags(&page.content_html))
             .trim()
             .to_string();
@@ -159,21 +161,6 @@ fn page_description(page: &PageData) -> String {
     truncate(&desc, 300)
 }
 
-/// Read the physical Markdown source recorded by routing, within this site's docs root.
-pub(crate) fn read_markdown_source(site: &BuiltSiteView, page: &PageData) -> Option<String> {
-    let path = page.route.absolute_path.as_deref()?;
-    if path.extension()?.to_str()? != "md" {
-        return None;
-    }
-
-    let root =
-        std::path::absolute(crate::project::docs_root(site.config, site.project_root?).ok()?)
-            .ok()?;
-    let relative = path.strip_prefix(&root).ok()?;
-    let path = crate::util::safe_join_relative(&root, relative).ok()?;
-    std::fs::read_to_string(path).ok()
-}
-
 pub(crate) fn markdown_without_frontmatter(raw: &str) -> String {
     let matter = Matter::<YAML>::new();
     matter
@@ -187,14 +174,6 @@ pub(crate) fn page_url(site: &BuiltSiteView, route_path: &str) -> String {
         crate::util::join_site_url(site_url, &site.config.base, route_path)
     } else {
         crate::util::join_base_path(&site.config.base, route_path)
-    }
-}
-
-fn site_resource_url(site: &BuiltSiteView, resource_path: &str) -> String {
-    if let Some(site_url) = site.config.site_url.as_deref() {
-        crate::util::join_site_url(site_url, &site.config.base, resource_path)
-    } else {
-        crate::util::join_base_path(&site.config.base, resource_path)
     }
 }
 
@@ -220,7 +199,6 @@ fn escape_markdown_link_text(s: &str) -> String {
 #[cfg(test)]
 mod tests {
     use std::collections::HashMap;
-    use std::path::PathBuf;
 
     use super::*;
     use crate::config::SiteConfig;
@@ -241,6 +219,7 @@ mod tests {
             description: String::new(),
             content_html: "<p>Rendered fallback</p>".to_string(),
             toc: Vec::new(),
+            markdown_source: None,
             frontmatter: FrontMatter::default(),
             git_updated_at: None,
             prev_page: None,
@@ -347,21 +326,10 @@ mod tests {
 
     #[test]
     fn llms_full_prefers_source_markdown_without_frontmatter() {
-        let root = unique_temp_dir();
-        let source = root.join("docs").join("guide");
-        std::fs::create_dir_all(&source).expect("create test docs dir");
-        std::fs::write(
-            source.join("intro.md"),
-            "---\ntitle: Intro\n---\n\n# Intro\n\nSource markdown body.",
-        )
-        .expect("write test markdown");
-
-        let config = SiteConfig {
-            docs_dir: "docs".to_string(),
-            ..SiteConfig::default()
-        };
+        let config = SiteConfig::default();
         let mut intro = page("/guide/intro", "guide/intro.md", "Intro");
-        intro.route.absolute_path = Some(source.join("intro.md"));
+        intro.markdown_source =
+            Some("---\ntitle: Intro\n---\n\n# Intro\n\nSource markdown body.".into());
         let pages = vec![intro];
         let nav = Vec::new();
         let sidebar = HashMap::new();
@@ -371,11 +339,10 @@ mod tests {
             pages: &pages,
             nav: &nav,
             sidebar: &sidebar,
-            project_root: Some(&root),
+            project_root: None,
         };
 
         let out = generate_llms_full_txt(&site);
-        let _ = std::fs::remove_dir_all(&root);
 
         assert!(out.contains("# Intro\n\nSource markdown body."));
         assert!(!out.contains("title: Intro"));
@@ -401,13 +368,5 @@ mod tests {
         let names: Vec<&str> = outputs.iter().map(|(name, _)| name.as_str()).collect();
 
         assert_eq!(names, vec!["llms.txt", "llms-full.txt"]);
-    }
-
-    fn unique_temp_dir() -> PathBuf {
-        let nanos = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .expect("system clock")
-            .as_nanos();
-        std::env::temp_dir().join(format!("novel-llms-test-{}-{nanos}", std::process::id()))
     }
 }

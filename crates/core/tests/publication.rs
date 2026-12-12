@@ -43,9 +43,10 @@ fn repeated_builds_keep_their_plugins_and_run_output_hooks_only_on_write() {
     fs::create_dir(&docs).unwrap();
     fs::write(docs.join("index.md"), "# Home").unwrap();
     let writes = Arc::new(AtomicUsize::new(0));
-    let mut novel = DirNovel::new(&docs).plugin(Marker {
+    let shared = writes.clone();
+    let mut novel = DirNovel::new(&docs).plugin(move || Marker {
         value: String::new(),
-        writes: writes.clone(),
+        writes: shared.clone(),
     });
     let first = novel.build().unwrap();
     novel

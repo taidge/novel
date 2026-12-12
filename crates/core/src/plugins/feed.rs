@@ -2,6 +2,7 @@ use std::collections::BTreeSet;
 
 use crate::model::page::PageData;
 use crate::plugin::{BuiltSiteView, Plugin};
+use crate::util::xml_escape;
 
 pub struct FeedPlugin;
 
@@ -164,8 +165,11 @@ pub fn generate_collection_feed_xml(site: &BuiltSiteView, collection: &str) -> O
     let mut xml = String::from("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n");
     xml.push_str("<feed xmlns=\"http://www.w3.org/2005/Atom\">\n");
     xml.push_str(&format!("  <title>{}</title>\n", xml_escape(&title)));
-    let collection_home =
-        crate::util::join_site_url(base_url, &site.config.base, &format!("/{collection}/"));
+    let collection_home = crate::util::join_site_url(
+        base_url,
+        &site.config.base,
+        &crate::pagination::first_page_url(&format!("/{collection}/"), &site.config.pagination),
+    );
     let collection_feed = crate::util::join_site_url(
         base_url,
         &site.config.base,
@@ -217,12 +221,4 @@ fn append_updated(xml: &mut String, page: &PageData) {
     {
         xml.push_str(&format!("    <updated>{date}</updated>\n"));
     }
-}
-
-fn xml_escape(s: &str) -> String {
-    s.replace('&', "&amp;")
-        .replace('<', "&lt;")
-        .replace('>', "&gt;")
-        .replace('"', "&quot;")
-        .replace('\'', "&apos;")
 }

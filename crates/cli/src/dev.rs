@@ -142,7 +142,12 @@ fn rebuild(project_root: &Path) -> Result<(Output, Vec<(PathBuf, RecursiveMode)>
     let config = site.config();
     let dir = novel_core::project::output_dir(config, project_root)?;
     let docs = novel_core::project::docs_root(config, project_root)?;
-    let inputs = collect_watch_paths(project_root, config, &docs);
+    let mut inputs = collect_watch_paths(project_root, config, &docs);
+    for path in site.embedded_files() {
+        if !path.starts_with(&docs) {
+            push_watch_path(&mut inputs, path.to_owned(), RecursiveMode::NonRecursive);
+        }
+    }
     site.write_to_default_output()?;
     Ok((
         Output {
@@ -155,10 +160,7 @@ fn rebuild(project_root: &Path) -> Result<(Output, Vec<(PathBuf, RecursiveMode)>
 
 type WatchInputs = Vec<(PathBuf, RecursiveMode)>;
 
-fn watch_inputs(
-    inputs: &WatchInputs,
-    events: mpsc::UnboundedSender<PathBuf>,
-) -> Result<RecommendedWatcher> {
+fn watch_inputs(inputs: &WatchInputs, events: mpsc::Sender<PathBuf>) -> Result<RecommendedWatcher> {
     let wanted = inputs.clone();
     let mut watcher = notify::recommended_watcher(move |event: Result<Event, notify::Error>| {
         if let Ok(event) = event
@@ -173,7 +175,8 @@ fn watch_inputs(
                         || input.starts_with(&path)
                         || (*mode == RecursiveMode::Recursive && path.starts_with(input))
                 }) {
-                    let _ = events.send(path);
+                    // One pending event already schedules a full rebuild.
+                    let _ = events.try_send(path);
                 }
             }
         }
@@ -205,14 +208,19 @@ pub async fn run_dev_server(project_root: &Path, host: &str, port: u16) -> Resul
     let (output, inputs) = rebuild(&project_root)?;
     let (output_tx, output_rx) = watch::channel(output);
     let (reload_tx, _) = broadcast::channel(16);
-    let (events, mut rx) = mpsc::unbounded_channel();
+    let (events, mut rx) = mpsc::channel(1);
     let mut watcher = watch_inputs(&inputs, events.clone())?;
     let notify = reload_tx.clone();
     tokio::spawn(async move {
         while let Some(mut changed) = rx.recv().await {
-            while let Ok(Some(next)) =
-                tokio::time::timeout(Duration::from_millis(DEBOUNCE_MS), rx.recv()).await
-            {
+            // Coalesce a burst, but still rebuild during uninterrupted writes.
+            let deadline = tokio::time::Instant::now() + Duration::from_secs(1);
+            while tokio::time::Instant::now() < deadline {
+                let quiet = tokio::time::Instant::now() + Duration::from_millis(DEBOUNCE_MS);
+                let Ok(Some(next)) = tokio::time::timeout_at(quiet.min(deadline), rx.recv()).await
+                else {
+                    break;
+                };
                 changed = next;
             }
             info!("Rebuilding after {}", changed.display());
@@ -417,6 +425,70 @@ mod tests {
         assert!(paths.contains(&PathBuf::from("project/assets/site.css")));
         assert!(paths.contains(&PathBuf::from("project/assets/scss/main.scss")));
         assert!(paths.contains(&PathBuf::from("project/assets/scss")));
+    }
+
+    #[tokio::test]
+    async fn external_file_embeds_trigger_refresh_and_survive_temporary_removal() {
+        use std::fs;
+
+        let project = tempfile::tempdir().unwrap();
+        let root = project.path().canonicalize().unwrap();
+        fs::create_dir_all(root.join("docs/guide")).unwrap();
+        fs::create_dir(root.join("src")).unwrap();
+        let source = root.join("src/excerpt.txt");
+        fs::write(&source, "before").unwrap();
+        let page = root.join("docs/guide/index.md");
+        fs::write(
+            &page,
+            concat!(
+                "# Guide\n\n",
+                "~~~text file=\"<root>/src/excerpt.txt#L1\"\n~~~\n\n",
+                "~~~text file=\"../../src/excerpt.txt\"\n~~~\n",
+            ),
+        )
+        .unwrap();
+        let (_, paths) = rebuild(&root).unwrap();
+        assert_eq!(paths.iter().filter(|(path, _)| *path == source).count(), 1);
+        let (tx, mut rx) = mpsc::channel(1);
+        let _watcher = watch_inputs(&paths, tx).unwrap();
+        let html = || fs::read_to_string(root.join("dist/guide/index.html")).unwrap();
+        assert!(html().contains("before"));
+
+        fs::write(&source, "edited").unwrap();
+        let event = tokio::time::timeout(Duration::from_secs(10), rx.recv())
+            .await
+            .unwrap()
+            .unwrap();
+        // Windows may report the watched parent first. Either notification
+        // schedules the same rebuild, and the single-slot channel coalesces them.
+        assert!(
+            event == source || Some(event.as_path()) == source.parent(),
+            "{event:?}"
+        );
+        rebuild(&root).unwrap();
+        assert!(html().contains("edited"));
+
+        fs::remove_file(&source).unwrap();
+        assert!(rebuild(&root).is_err());
+        assert!(html().contains("edited"));
+        while rx.try_recv().is_ok() {}
+        fs::write(&source, "restored").unwrap();
+        let event = tokio::time::timeout(Duration::from_secs(10), rx.recv())
+            .await
+            .unwrap()
+            .unwrap();
+        // Windows may report the watched parent first. Either notification
+        // schedules the same rebuild, and the single-slot channel coalesces them.
+        assert!(
+            event == source || Some(event.as_path()) == source.parent(),
+            "{event:?}"
+        );
+        rebuild(&root).unwrap();
+        assert!(html().contains("restored"));
+
+        fs::write(&page, "# No embed").unwrap();
+        let (_, paths) = rebuild(&root).unwrap();
+        assert!(!paths.iter().any(|(path, _)| *path == source));
     }
 
     #[test]

@@ -69,109 +69,11 @@ features:
     let guide_dir = docs_dir.join("guide");
     std::fs::create_dir_all(&guide_dir)?;
 
-    let getting_started = r#"---
-description: Install Novel, start a development server, and build this documentation site.
----
-
-# Getting Started
-
-Welcome to your new documentation site!
-
-## Installation
-
-```bash
-cargo install novel --locked
-```
-
-## Quick Start
-
-1. Create a new project:
-
-```bash
-novel init my-docs
-cd my-docs
-```
-
-2. Start the dev server:
-
-```bash
-novel dev
-```
-
-3. Build for production:
-
-```bash
-novel build
-```
-
-## Writing Content
-
-Create `.md` files in the `docs/` directory. They will automatically become pages.
-
-::: tip
-Use frontmatter at the top of your files to set page metadata.
-:::
-"#;
+    let getting_started = include_str!("../scaffold/getting-started.md");
     std::fs::write(guide_dir.join("getting-started.md"), getting_started)?;
 
-    let markdown_guide = r#"---
-description: Examples of the Markdown features available in Novel.
----
-
-# Markdown Features
-
-Novel supports standard Markdown with some extensions.
-
-## Tables
-
-| Feature | Status |
-|---------|--------|
-| GFM Tables | Supported |
-| Task Lists | Supported |
-| Strikethrough | Supported |
-| Code Highlighting | Supported |
-
-## Task Lists
-
-- [x] Write the documentation
-- [x] Add code highlighting
-- [ ] Add more features
-
-## Container Directives
-
-::: tip
-This is a helpful tip.
-:::
-
-::: warning
-Be careful with this.
-:::
-
-::: danger
-This is dangerous!
-:::
-
-::: info
-Some additional information.
-:::
-
-::: details Click to see more
-Hidden content that can be expanded.
-:::
-
-## Code Blocks
-
-```rust title="hello.rs"
-fn main() {
-    println!("Hello, Novel!");
-}
-```
-"#;
+    let markdown_guide = include_str!("../scaffold/markdown.md");
     std::fs::write(guide_dir.join("markdown.md"), markdown_guide)?;
-
-    // _meta.json for sidebar ordering
-    let meta = r#"["getting-started", "markdown"]"#;
-    std::fs::write(guide_dir.join("_meta.json"), meta)?;
 
     // .gitignore
     std::fs::write(

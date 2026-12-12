@@ -1,7 +1,6 @@
 mod page;
 use std::collections::HashMap;
 use std::path::Path;
-use std::sync::{Arc, Mutex, MutexGuard};
 
 pub use page::{PageInputs, ParsedPage, VirtualPage};
 
@@ -9,44 +8,28 @@ use crate::config::SiteConfig;
 use crate::model::navigation::{NavItem, SidebarItem};
 use crate::model::page::PageData;
 
-#[derive(Clone, Default)]
-pub(crate) struct PluginRegistry(Arc<Mutex<PluginSet>>);
+type PluginFactory = Box<dyn Fn() -> Box<dyn Plugin> + Send + Sync>;
 
+/// Builders hold recipes. A built site owns the plugin instances for its entire lifetime.
 #[derive(Default)]
-pub(crate) struct PluginSet {
-    pub items: Vec<Box<dyn Plugin>>,
-    configuration: Vec<Option<serde_json::Value>>,
+pub(crate) struct PluginRegistry {
+    factories: Vec<PluginFactory>,
 }
 
 impl PluginRegistry {
-    pub fn lock(&self) -> MutexGuard<'_, PluginSet> {
-        self.0.lock().unwrap_or_else(|error| error.into_inner())
+    pub fn register<P: Plugin + 'static>(&mut self, make: impl Fn() -> P + Send + Sync + 'static) {
+        self.factories.push(Box::new(move || Box::new(make())));
     }
-}
 
-impl PluginSet {
-    pub fn prepare_build(&mut self, config: &mut SiteConfig) {
-        for plugin in &self.items {
+    pub fn prepare_build(&self, config: &mut SiteConfig) -> Vec<Box<dyn Plugin>> {
+        let mut plugins: Vec<_> = self.factories.iter().map(|make| make()).collect();
+        for plugin in &plugins {
             plugin.on_config(config);
         }
-        self.configuration.clear();
-        for plugin in &mut self.items {
-            let value = config.plugins.get(plugin.name());
-            plugin.configure(value);
-            self.configuration.push(value.cloned());
+        for plugin in &mut plugins {
+            plugin.configure(config.plugins.get(plugin.name()));
         }
-    }
-
-    /// Reapply a site's captured configuration if another build has since used this registry.
-    pub fn for_output(&mut self, config: &SiteConfig, count: usize) -> &[Box<dyn Plugin>] {
-        for (plugin, previous) in self.items[..count].iter_mut().zip(&mut self.configuration) {
-            let value = config.plugins.get(plugin.name());
-            if value != previous.as_ref() {
-                plugin.configure(value);
-                *previous = value.cloned();
-            }
-        }
-        &self.items[..count]
+        plugins
     }
 }
 

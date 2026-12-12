@@ -4,10 +4,11 @@ use crate::error::{NovelError, NovelResult};
 use crate::model::navigation::{MetaEntry, NavItem, SidebarItem};
 use crate::model::page::PageData;
 use crate::source::DocsSource;
+use crate::util::title_case;
 
 /// Auto-generate sidebar from directory structure and _meta.json files
 pub fn generate_sidebar(
-    source: &dyn DocsSource,
+    source: &DocsSource<'_>,
     pages: &[PageData],
 ) -> NovelResult<HashMap<String, Vec<SidebarItem>>> {
     let mut sidebar_map: HashMap<String, Vec<SidebarItem>> = HashMap::new();
@@ -171,20 +172,6 @@ pub fn generate_nav(
             }
         })
         .collect()
-}
-
-fn title_case(s: &str) -> String {
-    s.replace('-', " ")
-        .split_whitespace()
-        .map(|word| {
-            let mut chars = word.chars();
-            match chars.next() {
-                None => String::new(),
-                Some(c) => format!("{}{}", c.to_uppercase(), chars.as_str()),
-            }
-        })
-        .collect::<Vec<_>>()
-        .join(" ")
 }
 
 fn slugify(s: &str) -> String {

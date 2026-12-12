@@ -7,7 +7,7 @@ const { setImmediate } = require('node:timers/promises');
 
 const main = fs.readFileSync(path.join(__dirname, '../assets/main.js'), 'utf8');
 const entry = {
-    title: 'Getting Started', route_path: '/guide/start', content: '', headers: [],
+    title: 'Getting Started', route_path: '/guide/start', content: '起步指南',
     sections: [{ heading: 'Installing', anchor: 'install', content: 'Download Novel' }]
 };
 
@@ -66,6 +66,27 @@ for (const base of ['/', '/manual/']) {
         assert.equal(page.href(), base + 'guide/start');
     });
 }
+
+test('finds lead text, standalone headings, section bodies and code in a compact index', async () => {
+    const page = searchPage('/manual/');
+    page.type('起步指南');
+    page.requests[0].resolve({ ok: true, json: async () => [{
+        ...entry, sections: [
+            ...entry.sections,
+            { heading: '系统配置', anchor: 'settings', content: '' },
+            { heading: 'Types', anchor: 'types', content: 'fn demo() -> Vec<T>' }
+        ]
+    }] });
+    await setImmediate();
+    assert.equal(page.href(), '/manual/guide/start');
+    for (const [query, anchor] of [
+        ['系统配置', 'settings'], ['Download Novel', 'install'], ['Vec<T>', 'types']
+    ]) {
+        page.type(query);
+        await setImmediate();
+        assert.equal(page.href(), '/manual/guide/start#' + anchor);
+    }
+});
 
 test('distinguishes a failed index from an empty result and retries the next query', async () => {
     const page = searchPage('/manual');

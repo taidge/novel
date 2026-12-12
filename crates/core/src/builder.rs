@@ -15,10 +15,11 @@ use crate::routing::scan_routes;
 use crate::sidebar::{generate_nav, generate_sidebar};
 use crate::source::DocsSource;
 use crate::typst_processor::TypstProcessor;
-use crate::util::safe_join_relative;
+use crate::util::{safe_join_relative, title_case};
 
 /// Internal build result
 pub(crate) struct BuildResult {
+    pub embedded_files: Vec<std::path::PathBuf>,
     pub pages: Vec<PageData>,
     pub list_pages: Vec<ListPage>,
     pub terms_pages: Vec<TermsPage>,
@@ -31,7 +32,7 @@ pub(crate) struct BuildResult {
 /// `project_root` is `Some` for filesystem-backed builds (enables file-embed
 /// resolution) and `None` for embed-backed builds.
 pub(crate) fn build_pages(
-    source: &dyn DocsSource,
+    source: &DocsSource<'_>,
     config: &SiteConfig,
     project_root: Option<&Path>,
     source_root: Option<&Path>,
@@ -64,37 +65,29 @@ pub(crate) fn build_pages(
 
     // Check typst CLI availability once if there are .typ files
     info!("Scanning routes...");
-    let files = source.list_files();
-    let routes = scan_routes(&files, source_root)?;
+    let files = &source.files;
+    let routes = scan_routes(files, source_root)?;
     info!("Found {} routes", routes.len());
 
-    let has_typst_routes = routes.iter().any(|r| r.relative_path.ends_with(".typ"));
-    if has_typst_routes && typst_processor.is_none() {
-        tracing::warn!(
-            "Found .typ files but this build has no project root (embedded source) — \
-             typst compilation requires a filesystem project root, these files will be skipped."
-        );
-    } else if has_typst_routes && !TypstProcessor::is_available() {
-        tracing::warn!(
-            "Found .typ files but `typst` CLI is not on PATH — \
-             these files will be skipped. Install typst: https://typst.app"
-        );
+    if let Some(route) = routes.iter().find(|r| r.relative_path.ends_with(".typ")) {
+        if typst_processor.is_none() {
+            return Err(NovelError::Build(format!(
+                "{}: Typst compilation requires a filesystem source",
+                route.relative_path
+            )));
+        }
+        if !TypstProcessor::is_available() {
+            return Err(NovelError::Build(format!(
+                "{}: Typst CLI is unavailable. Install typst: https://typst.app",
+                route.relative_path
+            )));
+        }
     }
-
-    // Typst is only "available" if the processor exists (needs project root)
-    // AND the CLI is installed. Previously the processor check was missing,
-    // so EmbedNovel with .typ files would panic at the .expect() below.
-    let typst_available =
-        has_typst_routes && typst_processor.is_some() && TypstProcessor::is_available();
 
     // Read all file contents sequentially (I/O bound)
     let mut route_contents = Vec::new();
     let mut read_failures = Vec::new();
     for route in routes {
-        // Skip .typ files when typst is not available
-        if route.relative_path.ends_with(".typ") && !typst_available {
-            continue;
-        }
         match source.read_to_string(&route.relative_path) {
             Ok(content) => route_contents.push((route, content)),
             Err(e) => read_failures.push(format!("{}: {}", route.relative_path, e)),
@@ -133,10 +126,16 @@ pub(crate) fn build_pages(
                 // Markdown processing with plugin transforms. `content` is
                 // moved into the fold, eliminating the previous clone.
                 let file_path = Path::new(&relative_path);
+                let markdown_source = std::sync::Arc::from(content.as_str());
                 let transformed = plugins
                     .iter()
                     .fold(content, |md, p| p.transform_markdown(md, file_path));
-                md_processor.process_string(&transformed, file_path, route)
+                md_processor
+                    .process_string(&transformed, file_path, route)
+                    .map(|mut page| {
+                        page.markdown_source = Some(markdown_source);
+                        page
+                    })
             };
 
             match page_result {
@@ -170,7 +169,7 @@ pub(crate) fn build_pages(
         )));
     }
 
-    let collections = crate::content::discover_collections(source, &files)?;
+    let collections = crate::content::discover_collections(source, files)?;
     let now = time::OffsetDateTime::now_utc();
     let mut hidden_routes = std::collections::HashSet::new();
     let mut retain_published = |page: &mut ParsedPage| {
@@ -208,6 +207,10 @@ pub(crate) fn build_pages(
         }
     }
     pages.extend(virtual_pages);
+    let embedded_files = pages
+        .iter_mut()
+        .flat_map(|page| std::mem::take(&mut page.embedded_files))
+        .collect();
     let mut pages: Vec<_> = pages
         .into_iter()
         .map(|page| {
@@ -269,6 +272,7 @@ pub(crate) fn build_pages(
     let (list_pages, terms_pages) = generated_pages(config, &pages, &collections);
 
     Ok(BuildResult {
+        embedded_files,
         pages,
         list_pages,
         terms_pages,
@@ -397,20 +401,6 @@ fn compute_breadcrumbs(
 
         page.breadcrumbs = crumbs;
     }
-}
-
-fn title_case(s: &str) -> String {
-    s.replace('-', " ")
-        .split_whitespace()
-        .map(|word| {
-            let mut chars = word.chars();
-            match chars.next() {
-                None => String::new(),
-                Some(c) => format!("{}{}", c.to_uppercase(), chars.as_str()),
-            }
-        })
-        .collect::<Vec<_>>()
-        .join(" ")
 }
 
 #[cfg(test)]

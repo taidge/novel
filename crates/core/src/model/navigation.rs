@@ -20,7 +20,7 @@ pub struct VersionLink {
 
 /// Sidebar item - can be a link, group, or divider
 #[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(tag = "type", rename_all = "lowercase")]
+#[serde(tag = "type", rename_all = "lowercase", deny_unknown_fields)]
 pub enum SidebarItem {
     Link {
         text: String,
@@ -37,6 +37,7 @@ pub enum SidebarItem {
 
 /// Navigation bar item
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct NavItem {
     pub text: String,
     pub url: String,
@@ -46,7 +47,7 @@ pub struct NavItem {
 
 /// Author-supplied entry in a directory’s `_meta.json` navigation file.
 #[derive(Debug, Clone, Deserialize, Serialize)]
-#[serde(untagged)]
+#[serde(untagged, deny_unknown_fields)]
 pub enum MetaEntry {
     /// Simple string: just a filename (without extension)
     Simple(String),

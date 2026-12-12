@@ -9,6 +9,61 @@ pub fn docs_root(config: &SiteConfig, project_root: &Path) -> anyhow::Result<Pat
     resolve_project_relative_path(project_root, &config.docs_dir, "docs_dir")
 }
 
+/// Select a content directory relative to the docs root. Omitted selectors
+/// use the configured default locale and current documentation version.
+#[cfg(feature = "engine")]
+pub fn scope_dir(
+    config: &SiteConfig,
+    locale: Option<&str>,
+    version: Option<&str>,
+) -> anyhow::Result<PathBuf> {
+    Ok(select_scope(config, locale, version)?.root)
+}
+
+/// Resolve a scope-relative page key to its docs-relative input path and
+/// deployed URL. The selectors are language and version codes, not folders.
+#[cfg(feature = "engine")]
+pub fn page_destination(
+    config: &SiteConfig,
+    locale: Option<&str>,
+    version: Option<&str>,
+    key: &Path,
+) -> anyhow::Result<(PathBuf, String)> {
+    let scope = select_scope(config, locale, version)?;
+    let relative = crate::util::safe_join_relative(&scope.root, key)?;
+    let local = crate::routing::file_path_to_route(key);
+    let route = crate::scope::prefix_route(&scope.prefix, &local);
+    Ok((relative, crate::util::join_base_path(&config.base, &route)))
+}
+
+#[cfg(feature = "engine")]
+fn select_scope<'a>(
+    config: &'a SiteConfig,
+    locale: Option<&str>,
+    version: Option<&str>,
+) -> anyhow::Result<crate::scope::BuildScope<'a>> {
+    let locale = locale.or_else(|| config.i18n.as_ref().map(|i| i.default_locale.as_str()));
+    let version = version.or_else(|| {
+        config.versions.as_ref().and_then(|v| {
+            v.items
+                .iter()
+                .find(|item| crate::scope::is_current_version(v, &item.code))
+                .map(|item| item.code.as_str())
+        })
+    });
+    crate::scope::build_scopes(config)?
+        .into_iter()
+        .find(|scope| {
+            scope.locale.map(|v| v.code.as_str()) == locale
+                && scope.version.map(|v| v.code.as_str()) == version
+        })
+        .ok_or_else(|| {
+            anyhow::anyhow!(
+                "Unknown documentation scope for locale {locale:?} and version {version:?}"
+            )
+        })
+}
+
 /// Resolve the configured output and reject any overlap with source or publication state.
 pub fn output_dir(config: &SiteConfig, project_root: &Path) -> anyhow::Result<PathBuf> {
     let output = resolve_project_relative_path(project_root, &config.output_dir, "output_dir")?;
@@ -29,16 +84,33 @@ pub fn check_output_location(
     project_root: &Path,
     output: &Path,
 ) -> anyhow::Result<()> {
-    let source = resolved_location(&docs_root(config, project_root)?)?;
     let target = resolved_location(output)?;
     let transaction = resolved_location(&output_transaction_dir(&target)?)?;
-    for writable in [&target, &transaction] {
-        anyhow::ensure!(
-            !source.starts_with(writable) && !writable.starts_with(&source),
-            "documentation source {} and output or transaction directory {} must not overlap",
-            source.display(),
-            writable.display()
-        );
+    let mut inputs = vec![
+        docs_root(config, project_root)?,
+        project_root.join("templates"),
+    ];
+    if let Some(pack) = &config.theme.pack {
+        inputs.push(project_root.join(pack).join("templates"));
+    }
+    if let Some(css) = &config.theme.custom_css {
+        inputs.push(project_root.join(css));
+    }
+    for entry in &config.sass.entries {
+        if let Some(input) = entry.first() {
+            inputs.push(project_root.join(input));
+        }
+    }
+    for input in inputs {
+        let source = resolved_location(&input)?;
+        for writable in [&target, &transaction] {
+            anyhow::ensure!(
+                !source.starts_with(writable) && !writable.starts_with(&source),
+                "project input {} and output or transaction directory {} must not overlap",
+                source.display(),
+                writable.display()
+            );
+        }
     }
     Ok(())
 }
@@ -55,7 +127,7 @@ pub(crate) fn output_transaction_dir(output: &Path) -> anyhow::Result<PathBuf> {
 }
 
 // Resolve links in existing ancestors even on the first build, before the output exists.
-fn resolved_location(path: &Path) -> anyhow::Result<PathBuf> {
+pub(crate) fn resolved_location(path: &Path) -> anyhow::Result<PathBuf> {
     let absolute = std::path::absolute(if path.as_os_str().is_empty() {
         Path::new(".")
     } else {
