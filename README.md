@@ -50,7 +50,6 @@ my-docs/
 ├── docs/
 │   ├── index.md          # Home page
 │   └── guide/
-│       ├── _meta.json    # Sidebar ordering
 │       ├── getting-started.md
 │       └── markdown.md
 ├── novel.toml            # Configuration

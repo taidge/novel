@@ -17,6 +17,31 @@ pub fn scope_dir(
     locale: Option<&str>,
     version: Option<&str>,
 ) -> anyhow::Result<PathBuf> {
+    Ok(select_scope(config, locale, version)?.root)
+}
+
+/// Resolve a scope-relative page key to its docs-relative input path and
+/// deployed URL. The selectors are language and version codes, not folders.
+#[cfg(feature = "engine")]
+pub fn page_destination(
+    config: &SiteConfig,
+    locale: Option<&str>,
+    version: Option<&str>,
+    key: &Path,
+) -> anyhow::Result<(PathBuf, String)> {
+    let scope = select_scope(config, locale, version)?;
+    let relative = crate::util::safe_join_relative(&scope.root, key)?;
+    let local = crate::routing::file_path_to_route(key);
+    let route = crate::scope::prefix_route(&scope.prefix, &local);
+    Ok((relative, crate::util::join_base_path(&config.base, &route)))
+}
+
+#[cfg(feature = "engine")]
+fn select_scope<'a>(
+    config: &'a SiteConfig,
+    locale: Option<&str>,
+    version: Option<&str>,
+) -> anyhow::Result<crate::scope::BuildScope<'a>> {
     let locale = locale.or_else(|| config.i18n.as_ref().map(|i| i.default_locale.as_str()));
     let version = version.or_else(|| {
         config.versions.as_ref().and_then(|v| {
@@ -32,7 +57,6 @@ pub fn scope_dir(
             scope.locale.map(|v| v.code.as_str()) == locale
                 && scope.version.map(|v| v.code.as_str()) == version
         })
-        .map(|scope| scope.root)
         .ok_or_else(|| {
             anyhow::anyhow!(
                 "Unknown documentation scope for locale {locale:?} and version {version:?}"
