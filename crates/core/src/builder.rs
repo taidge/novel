@@ -141,7 +141,7 @@ pub(crate) fn build_pages(
                     .process_file(&content, route)
             } else {
                 // Markdown processing with plugin transforms. `content` is
-                // moved into the fold, eliminating the previous clone.
+                // moved through the hooks, eliminating the previous clone.
                 let file_path = Path::new(&relative_path);
                 let markdown_source = std::sync::Arc::from(content.as_str());
                 let mut transformed = content;
