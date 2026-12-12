@@ -13,8 +13,8 @@ During `novel build`, a search index (`search-index.json`) is generated from all
 
 The search index includes:
 - Page titles
-- Section headings
-- Page content (with HTML stripped)
+- Introductory text in `content`, or the full text if the page has no indexed headings
+- Each anchored section's heading, anchor and text in `sections`
 - Page descriptions
 
 ## Using Search
@@ -34,11 +34,11 @@ The search box is displayed in the sidebar on every documentation page. You can 
 
 Results are ranked by relevance:
 
-1. **Title matches** score highest (10 points)
-2. **Heading matches** score medium (5 points)
-3. **Content matches** score lowest (1 point)
+1. Exact matches in page titles add 20 points.
+2. Section headings add 8 points for an exact match.
+3. Matches in the introduction and section bodies add 2 points each.
 
-Results are sorted by score and limited to 8 results.
+Fuzzy matches contribute smaller scores. Search shows up to ten pages with up to two matching section links per page.
 
 ## Search Preview
 

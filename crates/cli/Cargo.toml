@@ -14,7 +14,7 @@ path = "src/main.rs"
 
 [dependencies]
 http-body-util = "0.1"
-novel-core = { version = "0.8.0", path = "../core", features = ["salvo", "sass", "images", "tera", "handlebars"] }
+novel-core = { version = "0.8.0", path = "../core", features = ["salvo", "sass", "images"] }
 clap = { workspace = true }
 tokio = { workspace = true }
 salvo = { workspace = true, features = ["sse"] }

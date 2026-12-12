@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 
 /// Frontmatter metadata parsed from YAML header
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct FrontMatter {
     #[serde(default)]
     pub title: Option<String>,
@@ -61,6 +62,9 @@ pub struct FrontMatter {
     /// Taxonomy terms by configured taxonomy key.
     #[serde(default)]
     pub taxonomies: std::collections::HashMap<String, Vec<String>>,
+    /// Explicit extension fields for themes and plugins.
+    #[serde(default)]
+    pub extra: std::collections::HashMap<String, serde_json::Value>,
     /// Series identifier
     #[serde(default)]
     pub series: Option<String>,
@@ -74,6 +78,7 @@ pub struct FrontMatter {
 
 /// Custom HTML head tag
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct HeadTag {
     pub tag: String,
     #[serde(default)]
@@ -84,6 +89,7 @@ pub struct HeadTag {
 
 /// Hero section for home page
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Hero {
     pub name: String,
     #[serde(default)]
@@ -97,6 +103,7 @@ pub struct Hero {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct HeroAction {
     pub text: String,
     pub url: String,
@@ -105,6 +112,7 @@ pub struct HeroAction {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct HeroImage {
     pub src: String,
     #[serde(default)]
@@ -113,6 +121,7 @@ pub struct HeroImage {
 
 /// Feature item for home page
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Feature {
     pub title: String,
     pub details: String,
@@ -124,7 +133,7 @@ pub struct Feature {
 
 /// Per-collection configuration loaded from `<collection>/_collection.toml`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(default)]
+#[serde(default, deny_unknown_fields)]
 pub struct CollectionConfig {
     /// Default layout for entries (e.g. "blog", "page")
     pub layout: String,

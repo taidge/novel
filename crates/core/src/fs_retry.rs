@@ -8,15 +8,34 @@ use std::time::Duration;
 use anyhow::{Context, Result, ensure};
 
 const OWNER: &[u8] = b"Novel output transaction v1\n";
+const OUTPUT_MARKER: &str = ".novel-output";
+
+// Keep local paths out of published files. This identifies an accidental
+// destination mismatch, not an authentication boundary.
+fn output_identity(output: &Path, project: Option<&Path>) -> Result<String> {
+    let fingerprint = |path: &Path| -> Result<u64> {
+        let resolved = crate::project::resolved_location(path)?;
+        Ok(crate::util::fnv1a(resolved.as_os_str().as_encoded_bytes()))
+    };
+    let owner = match project {
+        Some(root) => format!("dir-{:016x}", fingerprint(root)?),
+        None => "embedded".to_owned(),
+    };
+    Ok(format!(
+        "Novel output v1 {owner} {:016x}\n",
+        fingerprint(output)?
+    ))
+}
 
 struct Publication {
     output: PathBuf,
     state: PathBuf,
+    identity: String,
     _lock: File,
 }
 
 impl Publication {
-    fn open(output: &Path) -> Result<Self> {
+    fn open(output: &Path, project: Option<&Path>) -> Result<Self> {
         let absolute = std::path::absolute(output)?;
         let output = match fs::symlink_metadata(&absolute) {
             Ok(meta) if is_link(&meta) => fs::canonicalize(absolute)?,
@@ -67,6 +86,7 @@ impl Publication {
             .open(state.join("lock"))?;
         lock.lock()?;
         let publication = Self {
+            identity: output_identity(&output, project)?,
             output,
             state,
             _lock: lock,
@@ -95,7 +115,31 @@ impl Publication {
             }
         }
         publication.recover()?;
+        publication.check_destination()?;
         Ok(publication)
+    }
+
+    fn check_destination(&self) -> Result<()> {
+        if !self.output.try_exists()? {
+            return Ok(());
+        }
+        ensure!(
+            plain_entry(&self.output, true)?,
+            "output must be a directory: {}",
+            self.output.display()
+        );
+        if fs::read_dir(&self.output)?.next().transpose()?.is_none() {
+            return Ok(());
+        }
+        let marker = self.output.join(OUTPUT_MARKER);
+        ensure!(
+            marker.try_exists()?
+                && plain_entry(&marker, false)?
+                && fs::read(marker)? == self.identity.as_bytes(),
+            "refusing to replace or clean non-empty output {} without a matching Novel ownership marker. Choose an empty directory or move the old files aside",
+            self.output.display()
+        );
+        Ok(())
     }
 
     fn recover(&self) -> Result<()> {
@@ -114,6 +158,11 @@ impl Publication {
         if saved.try_exists()? {
             let installing = self.state.join("installing");
             if installing.try_exists()? {
+                ensure!(
+                    fs::read(&installing)? == self.identity.as_bytes(),
+                    "cannot recover an installation owned by another project: {}",
+                    self.output.display()
+                );
                 // All original entries are backed up at this phase. Remove only the
                 // incomplete replacement, then make restoration itself restartable.
                 for entry in fs::read_dir(&self.output)? {
@@ -143,6 +192,14 @@ impl Publication {
     }
 
     fn install(&self, stage: &Path) -> Result<()> {
+        // Claim each generation before committing it. Never overwrite a
+        // conflicting user asset or plugin result in the staging directory.
+        crate::util::write_output(
+            &stage.join(OUTPUT_MARKER),
+            &self.identity,
+            "output ownership",
+        )?;
+        self.check_destination()?;
         if !self.output.try_exists()? {
             return Ok(rename(stage, &self.output)?);
         }
@@ -156,7 +213,7 @@ impl Publication {
                 let saved = self.state.join("saved-entries");
                 fs::create_dir(&saved)?;
                 move_entries(&self.output, &saved)?;
-                fs::write(self.state.join("installing"), b"")?;
+                fs::write(self.state.join("installing"), &self.identity)?;
                 move_entries(stage, &self.output)?;
                 // This rename commits the replacement. Recovery never restores obsolete.
                 rename(&saved, &self.state.join("obsolete"))?;
@@ -217,8 +274,12 @@ fn retry(mut operation: impl FnMut() -> io::Result<()>) -> io::Result<()> {
     operation()
 }
 
-pub(crate) fn publish(output: &Path, write: impl FnOnce(&Path) -> Result<()>) -> Result<()> {
-    let publication = Publication::open(output)?;
+pub(crate) fn publish(
+    output: &Path,
+    project: Option<&Path>,
+    write: impl FnOnce(&Path) -> Result<()>,
+) -> Result<()> {
+    let publication = Publication::open(output, project)?;
     let stage = publication.state.join("stage");
     fs::create_dir(&stage)?;
     if let Err(error) = write(&stage).and_then(|()| publication.install(&stage)) {
@@ -234,8 +295,8 @@ pub(crate) fn publish(output: &Path, write: impl FnOnce(&Path) -> Result<()>) ->
 }
 
 /// Remove the published generation under the same lock used by writers.
-pub(crate) fn clean(output: &Path) -> Result<()> {
-    let publication = Publication::open(output)?;
+pub(crate) fn clean(output: &Path, project: &Path) -> Result<()> {
+    let publication = Publication::open(output, Some(project))?;
     if publication.output.try_exists()? {
         remove_dir(&publication.output)?;
     }
@@ -246,18 +307,25 @@ pub(crate) fn clean(output: &Path) -> Result<()> {
 mod tests {
     use super::*;
 
+    fn seed_site(output: &Path) {
+        publish(output, None, |stage| {
+            fs::write(stage.join("old"), "live")?;
+            Ok(())
+        })
+        .unwrap();
+    }
+
     #[test]
     fn recovers_an_interrupted_directory_replacement() {
         let root = tempfile::tempdir().unwrap();
         let output = root.path().join("site");
-        fs::create_dir(&output).unwrap();
-        fs::write(output.join("old"), "live").unwrap();
+        seed_site(&output);
         {
-            let transaction = Publication::open(&output).unwrap();
+            let transaction = Publication::open(&output, None).unwrap();
             fs::rename(&output, transaction.state.join("previous")).unwrap();
             fs::create_dir(transaction.state.join("stage")).unwrap();
         }
-        let _transaction = Publication::open(&output).unwrap();
+        let _transaction = Publication::open(&output, None).unwrap();
         assert_eq!(fs::read_to_string(output.join("old")).unwrap(), "live");
     }
 
@@ -265,16 +333,16 @@ mod tests {
     fn interrupted_entry_installation_restores_original_files() {
         let root = tempfile::tempdir().unwrap();
         let output = root.path().join("site");
-        fs::create_dir(&output).unwrap();
+        seed_site(&output);
         {
-            let transaction = Publication::open(&output).unwrap();
+            let transaction = Publication::open(&output, None).unwrap();
             let saved = transaction.state.join("saved-entries");
             fs::create_dir(&saved).unwrap();
-            fs::write(saved.join("old"), "live").unwrap();
-            fs::write(transaction.state.join("installing"), "").unwrap();
+            move_entries(&output, &saved).unwrap();
+            fs::write(transaction.state.join("installing"), &transaction.identity).unwrap();
             fs::write(output.join("partial"), "incomplete").unwrap();
         }
-        let _transaction = Publication::open(&output).unwrap();
+        let _transaction = Publication::open(&output, None).unwrap();
         assert!(output.join("old").is_file());
         assert!(!output.join("partial").exists());
     }
@@ -290,7 +358,7 @@ mod tests {
                 let start = &start;
                 threads.spawn(move || {
                     start.wait();
-                    publish(output, |stage| {
+                    publish(output, None, |stage| {
                         fs::write(stage.join("name"), n.to_string())?;
                         fs::write(stage.join(n.to_string()), "ready")?;
                         Ok(())
@@ -301,7 +369,7 @@ mod tests {
         });
         let winner = fs::read_to_string(output.join("name")).unwrap();
         assert!(output.join(winner).is_file());
-        assert_eq!(fs::read_dir(output).unwrap().count(), 2);
+        assert_eq!(fs::read_dir(output).unwrap().count(), 3);
     }
 
     #[cfg(windows)]
@@ -310,15 +378,14 @@ mod tests {
         use std::os::windows::fs::OpenOptionsExt;
         let root = tempfile::tempdir().unwrap();
         let output = root.path().join("site");
-        fs::create_dir(&output).unwrap();
-        fs::write(output.join("old"), "v1").unwrap();
+        seed_site(&output);
         let watcher = File::options()
             .read(true)
             .share_mode(0x1 | 0x2) // share read/write but disallow rename of the root
             .custom_flags(0x02000000) // FILE_FLAG_BACKUP_SEMANTICS opens a directory
             .open(&output)
             .unwrap();
-        publish(&output, |stage| {
+        publish(&output, None, |stage| {
             fs::write(stage.join("new"), "v2")?;
             Ok(())
         })

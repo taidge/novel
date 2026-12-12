@@ -4,7 +4,6 @@ on:
   push:
     branches: [main]
   pull_request:
-    branches: [main]
 
 env:
   CARGO_TERM_COLOR: always
@@ -72,12 +71,7 @@ jobs:
           cargo test --locked -p novel-core --no-default-features
           cargo run --locked -p library-consumer
       - name: Check the lightweight dependency graph
-        run: |
-          cargo tree --locked -p library-consumer -e normal,build --prefix none --format '{p}' > dependencies.txt
-          if grep -E '^(clap|notify|tokio|salvo|pulldown-cmark|syntect|rayon|minijinja|tera|handlebars|image|grass) ' dependencies.txt; then
-            echo 'An engine or CLI dependency is present in the lightweight consumer' >&2
-            exit 1
-          fi
+        run: python scripts/check_consumer.py
       - name: Build and render through an external plugin
         run: cargo run --locked -p library-consumer --features engine
 

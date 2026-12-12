@@ -27,8 +27,6 @@ engine = [
     "dep:walkdir",
 ]
 salvo = ["engine", "dep:salvo"]
-tera = ["engine", "dep:tera", "dep:tera-contrib"]
-handlebars = ["engine", "dep:handlebars"]
 sass = ["engine", "dep:grass"]
 images = ["engine", "dep:image"]
 
@@ -51,9 +49,6 @@ tempfile = { version = "3", optional = true }
 slug = { workspace = true, optional = true }
 regex = { workspace = true, optional = true }
 rust-embed = { workspace = true, optional = true }
-tera = { workspace = true, optional = true }
-tera-contrib = { version = "0.3", optional = true, features = ["date", "filesize_format", "json", "rand", "regex", "slug", "urlencode"] }
-handlebars = { workspace = true, optional = true }
 toml = { workspace = true }
 grass = { workspace = true, optional = true }
 image = { workspace = true, optional = true }

@@ -1,8 +1,4 @@
-#[cfg(feature = "handlebars")]
-mod handlebars_engine;
 mod minijinja_engine;
-#[cfg(feature = "tera")]
-mod tera_engine;
 
 use std::path::Path;
 use std::sync::Arc;
@@ -160,10 +156,7 @@ pub struct TemplateEngine {
 impl TemplateEngine {
     /// Create a new template engine.
     ///
-    /// The `config.template_engine` field selects the backend:
-    /// - `"minijinja"` (default) — Jinja2-compatible
-    /// - `"tera"` — requires the `tera` feature
-    /// - `"handlebars"` — requires the `handlebars` feature
+    /// Use `with_renderer` on the site builder to supply another backend.
     pub fn new(
         project_root: Option<&Path>,
         plugins: &[Box<dyn Plugin>],
@@ -189,6 +182,20 @@ impl TemplateEngine {
         custom: Option<Arc<dyn TemplateRenderer>>,
         site_data: serde_json::Value,
     ) -> NovelResult<Self> {
+        config
+            .validate_assets()
+            .map_err(|error| NovelError::Config(error.to_string()))?;
+        if !config.sass.entries.is_empty() && (!cfg!(feature = "sass") || project_root.is_none()) {
+            return Err(NovelError::Config(
+                "sass.entries requires the sass feature and a filesystem project".into(),
+            ));
+        }
+        if !config.images.sizes.is_empty() && (!cfg!(feature = "images") || project_root.is_none())
+        {
+            return Err(NovelError::Config(
+                "images.sizes requires the images feature and a filesystem project".into(),
+            ));
+        }
         let renderer: Arc<dyn TemplateRenderer> = match (custom, config.template_engine.as_str()) {
             (Some(renderer), _) => renderer,
             (None, "minijinja" | "") => Arc::new(minijinja_engine::MiniJinjaRenderer::new(
@@ -196,29 +203,9 @@ impl TemplateEngine {
                 plugins,
                 config,
             )?),
-            #[cfg(feature = "tera")]
-            (None, "tera") => Arc::new(tera_engine::TeraRenderer::new(project_root, &config.base)?),
-            #[cfg(feature = "handlebars")]
-            (None, "handlebars") => {
-                Arc::new(handlebars_engine::HandlebarsRenderer::new(project_root)?)
-            }
             (None, other) => {
-                // `cfg` attributes on `vec!` elements are stable and avoid
-                // both the `useless_vec` warning (which fires if we build
-                // the list from a single-element vec) and the
-                // `vec_init_then_push` warning (which fires if we build it
-                // from `Vec::new()` + `.push`).
-                let supported: Vec<&str> = vec![
-                    "minijinja",
-                    #[cfg(feature = "tera")]
-                    "tera",
-                    #[cfg(feature = "handlebars")]
-                    "handlebars",
-                ];
                 return Err(NovelError::Config(format!(
-                    "Unknown template engine '{}'. Supported: {}",
-                    other,
-                    supported.join(", ")
+                    "Unknown template engine '{other}'. Use minijinja or supply a custom renderer via with_renderer."
                 )));
             }
         };
@@ -372,10 +359,17 @@ impl TemplateEngine {
         if let Some(base) = &config.theme.edit_url
             && !page.route.relative_path.is_empty()
         {
+            let scope = crate::project::scope_dir(
+                config,
+                page.route.locale.as_deref(),
+                page.route.version.as_deref(),
+            )
+            .map_err(|e| NovelError::Config(e.to_string()))?;
+            let source = scope.join(&page.route.relative_path);
             ctx.edit_url = Some(format!(
                 "{}/{}",
                 base.trim_end_matches('/'),
-                page.route.relative_path
+                source.to_string_lossy().replace('\\', "/")
             ));
         }
         ctx.markdown_url = markdown_url(config, page);
@@ -526,42 +520,9 @@ mod tests {
         assert!(rendered.contains("Page not found"));
     }
 
-    #[cfg(any(feature = "tera", feature = "handlebars"))]
-    fn home_page_with_feature(url: &str) -> crate::model::page::PageData {
-        serde_json::from_value(serde_json::json!({
-            "route": {
-                "route_path": "/",
-                "absolute_path": null,
-                "relative_path": "index.md",
-                "page_name": "index"
-            },
-            "title": "Home",
-            "description": "",
-            "content_html": "",
-            "toc": [],
-            "frontmatter": {
-                "layout": "home",
-                "features": [{
-                    "title": "Feature",
-                    "details": "Details",
-                    "icon": "<img src=x onerror=alert(1)>",
-                    "url": url
-                }]
-            }
-        }))
-        .expect("test page should deserialize")
-    }
-
     #[test]
-    fn built_in_engines_render_scoped_paginated_lists_and_terms() {
-        assert_scoped_lists_and_terms("minijinja");
-        #[cfg(feature = "tera")]
-        assert_scoped_lists_and_terms("tera");
-        #[cfg(feature = "handlebars")]
-        assert_scoped_lists_and_terms("handlebars");
-    }
-
-    fn assert_scoped_lists_and_terms(name: &str) {
+    fn built_in_theme_renders_scoped_paginated_lists_and_terms() {
+        let name = "minijinja";
         let config = SiteConfig {
             template_engine: name.into(),
             base: "/manual/".into(),
@@ -575,8 +536,12 @@ mod tests {
             published_at: None,
             summary_html: None,
         };
-        let pages =
-            crate::pagination::paginate("/zh/posts/", vec![entry.clone(), entry], 1, "page", true);
+        let pages = crate::pagination::paginate(
+            "/zh/posts/",
+            [entry.clone(), entry].into_iter(),
+            Some(1),
+            &config.pagination,
+        );
         let html = engine
             .render_list("Posts".into(), &pages[0], &config, &[])
             .unwrap();
@@ -599,33 +564,15 @@ mod tests {
         assert!(html.contains("Rust"), "{name}");
     }
 
-    #[cfg(any(feature = "tera", feature = "handlebars"))]
-    fn assert_safe_alternate_feature_card(engine_name: &str) {
+    #[test]
+    fn named_external_backends_require_an_explicit_renderer() {
         let config = SiteConfig {
-            template_engine: engine_name.to_string(),
-            ..SiteConfig::default()
+            template_engine: "external".into(),
+            ..Default::default()
         };
-        let engine =
-            TemplateEngine::new(None, &[], &config).expect("template engine should initialize");
-        let page = home_page_with_feature("/guide/");
-        let rendered = engine
-            .render_home(&page, &config, &[])
-            .expect("home page should render");
-
-        assert!(rendered.contains(r#"<a class="feature-card" href=""#));
-        assert!(!rendered.contains("window.location"));
-        assert!(!rendered.contains("<img src=x"));
-    }
-
-    #[cfg(feature = "tera")]
-    #[test]
-    fn tera_feature_cards_do_not_inline_frontmatter_as_javascript_or_html() {
-        assert_safe_alternate_feature_card("tera");
-    }
-
-    #[cfg(feature = "handlebars")]
-    #[test]
-    fn handlebars_feature_cards_do_not_inline_frontmatter_as_javascript_or_html() {
-        assert_safe_alternate_feature_card("handlebars");
+        assert!(matches!(
+            TemplateEngine::new(None, &[], &config),
+            Err(NovelError::Config(_))
+        ));
     }
 }

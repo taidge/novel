@@ -7,7 +7,7 @@ use crate::model::navigation::{NavItem, SidebarItem};
 
 /// Top-level site configuration, parsed from `novel.toml`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(default)]
+#[serde(default, deny_unknown_fields)]
 pub struct SiteConfig {
     /// Site title
     pub title: String,
@@ -41,7 +41,7 @@ pub struct SiteConfig {
     /// Enable asset fingerprinting (content hash in CSS/JS filenames)
     #[serde(default)]
     pub asset_fingerprint: bool,
-    /// Template engine: "minijinja" (default), "tera", "handlebars"
+    /// Built-in theme engine ("minijinja"). A host renderer may override it.
     #[serde(default = "default_template_engine")]
     pub template_engine: String,
     /// Internationalization configuration
@@ -78,7 +78,7 @@ pub struct SiteConfig {
 
 /// Sass entry/output mapping. Paths are relative to the project root.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
-#[serde(default)]
+#[serde(default, deny_unknown_fields)]
 pub struct SassConfig {
     /// List of (input, output) pairs, e.g. `[["assets/scss/main.scss", "assets/css/main.css"]]`
     pub entries: Vec<Vec<String>>,
@@ -86,28 +86,29 @@ pub struct SassConfig {
     pub load_paths: Vec<String>,
 }
 
-/// Image processing config.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(default)]
-pub struct ImagesConfig {
-    /// Resize widths to generate, e.g. `[400, 800, 1600]`. Empty = disabled.
-    pub sizes: Vec<u32>,
-    /// JPEG/WebP quality (0-100). Default 82.
-    pub quality: u8,
+impl SassConfig {
+    pub fn validate(&self) -> anyhow::Result<()> {
+        for (index, entry) in self.entries.iter().enumerate() {
+            anyhow::ensure!(
+                entry.len() == 2 && entry.iter().all(|part| !part.trim().is_empty()),
+                "sass.entries[{index}] must be a pair of non-empty input and output paths"
+            );
+        }
+        Ok(())
+    }
 }
 
-impl Default for ImagesConfig {
-    fn default() -> Self {
-        Self {
-            sizes: Vec::new(),
-            quality: 82,
-        }
-    }
+/// Image processing config.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct ImagesConfig {
+    /// Resize widths to generate, e.g. [400, 800, 1600]. Empty = disabled.
+    pub sizes: Vec<u32>,
 }
 
 /// General content config (drafts, future, summary separator).
 #[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(default)]
+#[serde(default, deny_unknown_fields)]
 pub struct ContentConfig {
     pub drafts: bool,
     pub future: bool,
@@ -126,7 +127,7 @@ impl Default for ContentConfig {
 
 /// Taxonomy configuration (e.g. tags, categories).
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
-#[serde(default)]
+#[serde(default, deny_unknown_fields)]
 pub struct TaxonomyConfig {
     /// Permalink template, supports `{slug}`. Default `/<key>/{slug}/`.
     pub permalink: Option<String>,
@@ -135,7 +136,7 @@ pub struct TaxonomyConfig {
 
 /// Pagination configuration.
 #[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(default)]
+#[serde(default, deny_unknown_fields)]
 pub struct PaginationConfig {
     /// Path segment used for paginated subpages, e.g. "page" -> /posts/page/2/
     pub page_path: String,
@@ -193,15 +194,26 @@ impl SiteConfig {
 
         if toml_path.exists() {
             let content = std::fs::read_to_string(&toml_path)?;
-            Self::from_toml(&content)
+            Self::from_toml(&content).map_err(|e| anyhow::anyhow!("{}: {e}", toml_path.display()))
         } else {
             Ok(Self::default())
         }
     }
 
+    /// Check input shapes for both TOML and programmatic builders.
+    pub fn validate_assets(&self) -> anyhow::Result<()> {
+        self.sass.validate()?;
+        anyhow::ensure!(
+            !self.images.sizes.contains(&0),
+            "images.sizes must contain positive widths"
+        );
+        Ok(())
+    }
+
     /// Parse from a TOML string.
     pub fn from_toml(content: &str) -> anyhow::Result<Self> {
         let config: SiteConfig = toml::from_str(content)?;
+        config.validate_assets()?;
         Ok(config)
     }
 
@@ -217,7 +229,7 @@ impl SiteConfig {
 
 /// Markdown processing configuration
 #[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(default)]
+#[serde(default, deny_unknown_fields)]
 pub struct MarkdownConfig {
     /// Show line numbers on code blocks by default
     pub show_line_numbers: bool,
@@ -259,7 +271,7 @@ impl Default for MarkdownConfig {
 
 /// Theme configuration
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
-#[serde(default)]
+#[serde(default, deny_unknown_fields)]
 pub struct ThemeConfig {
     /// Enable dark mode toggle
     pub dark_mode: bool,
@@ -301,7 +313,7 @@ pub struct ThemeConfig {
 
 /// Documentation versioning configuration.
 #[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(default)]
+#[serde(default, deny_unknown_fields)]
 pub struct VersioningConfig {
     /// Version code that should keep the canonical, unprefixed routes unless
     /// that version explicitly sets `path`.
@@ -321,7 +333,7 @@ impl Default for VersioningConfig {
 
 /// Single documentation version.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
-#[serde(default)]
+#[serde(default, deny_unknown_fields)]
 pub struct VersionConfig {
     /// Stable version code, e.g. "v2" or "next".
     pub code: String,
@@ -336,7 +348,7 @@ pub struct VersionConfig {
 
 /// Per-page Markdown mirror output.
 #[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(default)]
+#[serde(default, deny_unknown_fields)]
 pub struct MarkdownMirrorConfig {
     pub enabled: bool,
     pub strip_frontmatter: bool,
@@ -353,7 +365,7 @@ impl Default for MarkdownMirrorConfig {
 
 /// Progressive Web App / offline support.
 #[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(default)]
+#[serde(default, deny_unknown_fields)]
 pub struct PwaConfig {
     pub enabled: bool,
     pub name: Option<String>,
@@ -380,7 +392,7 @@ impl Default for PwaConfig {
 
 /// Static page feedback widget configuration.
 #[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(default)]
+#[serde(default, deny_unknown_fields)]
 pub struct FeedbackConfig {
     pub enabled: bool,
     pub question: String,
@@ -407,6 +419,7 @@ impl Default for FeedbackConfig {
 
 /// Internationalization configuration
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct I18nConfig {
     pub default_locale: String,
     pub locales: Vec<LocaleConfig>,
@@ -414,6 +427,7 @@ pub struct I18nConfig {
 
 /// Configuration for a single locale
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct LocaleConfig {
     pub code: String,
     pub name: String,
@@ -428,7 +442,7 @@ pub struct LocaleConfig {
 
 /// Per-locale theme overrides
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
-#[serde(default)]
+#[serde(default, deny_unknown_fields)]
 pub struct LocaleThemeOverrides {
     pub nav: Option<Vec<NavItem>>,
     pub sidebar: Option<HashMap<String, Vec<SidebarItem>>>,
@@ -439,6 +453,7 @@ pub struct LocaleThemeOverrides {
 
 /// Social link
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct SocialLink {
     pub icon: String,
     pub url: String,
@@ -446,6 +461,7 @@ pub struct SocialLink {
 
 /// Banner configuration
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct BannerConfig {
     pub text: String,
     #[serde(default)]

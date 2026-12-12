@@ -10,8 +10,12 @@ on:
         description: "Tag to release (e.g. v0.8.0)"
         required: true
 
+concurrency:
+  group: release-${{ inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
 permissions:
-  contents: write
+  contents: read
 
 env:
   CARGO_TERM_COLOR: always
@@ -19,8 +23,8 @@ env:
   RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
 
 jobs:
-  create-release:
-    name: Create GitHub release
+  resolve:
+    name: Resolve tagged revision
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.meta.outputs.version }}
@@ -40,21 +44,9 @@ jobs:
             exit 1
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
-      - name: Create GitHub release
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          if ! gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
-            gh release create "$RELEASE_TAG" \
-              --title "$RELEASE_TAG" \
-              --verify-tag \
-              --generate-notes \
-              --draft
-          fi
-
   build:
     name: Build ${{ matrix.target }}
-    needs: create-release
+    needs: resolve
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -79,7 +71,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ needs.create-release.outputs.commit }}
+          ref: ${{ needs.resolve.outputs.commit }}
 
       - uses: dtolnay/rust-toolchain@stable
         with:
@@ -96,7 +88,7 @@ jobs:
         id: package
         shell: bash
         run: |
-          version="${{ needs.create-release.outputs.version }}"
+          version="${{ needs.resolve.outputs.version }}"
           target="${{ matrix.target }}"
           bin="${BIN_NAME}${{ matrix.ext }}"
           actual_version=$("target/${target}/release/${bin}" --version | tr -d '\r')
@@ -116,22 +108,54 @@ jobs:
             echo "asset=dist/${stage}.tar.gz" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Upload to release
-        env:
-          GH_TOKEN: ${{ github.token }}
-        shell: bash
-        run: |
-          gh release upload "$RELEASE_TAG" \
-            "${{ steps.package.outputs.asset }}" --clobber
+      - uses: actions/upload-artifact@v4
+        with:
+          name: novel-${{ matrix.target }}
+          path: ${{ steps.package.outputs.asset }}
+          if-no-files-found: error
 
   publish:
-    name: Publish release
-    needs: [create-release, build]
+    name: Publish verified release
+    needs: [resolve, build]
+    permissions:
+      contents: write
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - name: Mark release as published
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: novel-*
+          path: artifacts
+          merge-multiple: true
+      - name: Verify the complete batch before creating a draft
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          COMMIT: ${{ needs.resolve.outputs.commit }}
+        working-directory: artifacts
         run: |
+          set -euo pipefail
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            echo "Refusing to replace existing release $RELEASE_TAG" >&2
+            exit 1
+          fi
+          actual=$(gh api "repos/$GH_REPO/commits/$RELEASE_TAG" --jq .sha)
+          [[ "$actual" == "$COMMIT" ]]
+          archives=(
+            "novel-$RELEASE_TAG-x86_64-unknown-linux-gnu.tar.gz"
+            "novel-$RELEASE_TAG-aarch64-unknown-linux-gnu.tar.gz"
+            "novel-$RELEASE_TAG-x86_64-apple-darwin.tar.gz"
+            "novel-$RELEASE_TAG-aarch64-apple-darwin.tar.gz"
+            "novel-$RELEASE_TAG-x86_64-pc-windows-msvc.zip"
+          )
+          for archive in "${archives[@]}"; do
+            [[ -s "$archive" ]]
+            if [[ "$archive" == *.zip ]]; then
+              unzip -tq "$archive" "${archive%.zip}/novel.exe"
+            else
+              tar -tzf "$archive" "${archive%.tar.gz}/novel" >/dev/null
+            fi
+          done
+          sha256sum "${archives[@]}" > SHA256SUMS
+          gh release create "$RELEASE_TAG" --draft --verify-tag --generate-notes \
+            --title "$RELEASE_TAG" "${archives[@]}" SHA256SUMS
           gh release edit "$RELEASE_TAG" --draft=false

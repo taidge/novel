@@ -27,7 +27,7 @@ use crate::{assets, build_summary, fs_retry, git_dates, plugins, routing, scope,
 /// Clean the configured output, coordinating with any concurrent publication.
 pub fn clean_output(config: &SiteConfig, project_root: &Path) -> Result<()> {
     let output = crate::project::output_dir(config, project_root)?;
-    fs_retry::clean(&output)
+    fs_retry::clean(&output, project_root)
 }
 
 /// Static asset contents
@@ -587,13 +587,21 @@ impl BuiltSite {
 
     // -- write to disk ------------------------------------------------------
 
+    /// Exercise the renderers, output hooks and asset writers in a disposable
+    /// directory. This does not publish or touch the configured destination.
+    /// As with `write_to`, plugins run their normal output callbacks.
+    pub fn check_output(&self) -> Result<()> {
+        let scratch = tempfile::tempdir()?;
+        self.write_generation(scratch.path(), None)
+    }
+
     /// Publish a complete generation. Rendering failures leave the previous output in place.
     pub fn write_to(&self, dir: impl AsRef<Path>) -> Result<()> {
         let output = dir.as_ref();
         if let Some(root) = &self.project_root {
             crate::project::check_output_location(&self.config, root, output)?;
         }
-        fs_retry::publish(output, |stage| {
+        fs_retry::publish(output, self.project_root.as_deref(), |stage| {
             let previous = build_summary::BuildSummary::read_previous(output);
             self.write_generation(stage, previous.as_ref())
         })?;

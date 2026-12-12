@@ -16,7 +16,7 @@ Novel 自带一个简洁、响应式的默认主题(内置深色模式),并且�
 | 3. 自定义 CSS | 在默认样式之后加载的任意样式表 | 低 |
 | 4. 模板覆盖 | 替换你 `templates/` 目录中的单个模板 | 中等 |
 | 5. 主题包 | 发布一个包含模板 + CSS + 资源的可复用目录 | 中等 |
-| 6. 切换引擎 | 使用 Tera 或 Handlebars 替代 MiniJinja | 中等 |
+| 6. 自定义渲染 | 在 Rust 中注册渲染器 | 中等 |
 
 ## 1. 内置选项
 
@@ -263,15 +263,7 @@ custom_css = "./themes/midnight/assets/style.css"
 
 ## 6. 切换模板引擎
 
-默认使用 MiniJinja。如果你偏好 Tera 或 Handlebars 的语法,请在 `novel-core` 上启用对应的 cargo feature 并设置 `template_engine`:
-
-```toml title="novel.toml"
-template_engine = "tera"        # 或 "handlebars" 或 "minijinja"(默认)
-```
-
-每种引擎都有自己的一套内置模板,分别位于 `crates/core/templates_tera/` 和 `crates/core/templates_hbs/`。你项目 `templates/` 文件夹中的覆盖必须使用与你所选引擎匹配的语法。
-
-Novel 0.8 使用 MiniJinja 3 和 Tera 2。升级时请使用所选引擎检查自定义模板。Tera 渲染器已注册旧主题常用的日期、URL 编码和 JSON 过滤器。
+Novel 仅内置 MiniJinja 主题。宿主应用可以实现 `novel_core::template::TemplateRenderer`，通过 `with_renderer` 注册。原先使用 Tera 或 Handlebars 的站点可将引擎移入宿主，或迁移模板至 MiniJinja。请移除旧引擎特性与 `template_engine` 配置。
 
 ## 7. 自定义资源(CSS / JS)
 
