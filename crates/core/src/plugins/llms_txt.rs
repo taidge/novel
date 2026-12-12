@@ -58,7 +58,7 @@ pub fn generate_llms_txt(site: &BuiltSiteView) -> String {
     out.push_str("\n## Full Context\n\n");
     out.push_str(&format!(
         "- [llms-full.txt]({}): Complete documentation text.\n",
-        site_resource_url(site, "/llms-full.txt")
+        page_url(site, "/llms-full.txt")
     ));
 
     out
@@ -188,14 +188,6 @@ pub(crate) fn page_url(site: &BuiltSiteView, route_path: &str) -> String {
         crate::util::join_site_url(site_url, &site.config.base, route_path)
     } else {
         crate::util::join_base_path(&site.config.base, route_path)
-    }
-}
-
-fn site_resource_url(site: &BuiltSiteView, resource_path: &str) -> String {
-    if let Some(site_url) = site.config.site_url.as_deref() {
-        crate::util::join_site_url(site_url, &site.config.base, resource_path)
-    } else {
-        crate::util::join_base_path(&site.config.base, resource_path)
     }
 }
 
