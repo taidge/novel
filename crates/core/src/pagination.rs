@@ -2,6 +2,8 @@
 
 use serde::Serialize;
 
+use crate::config::PaginationConfig;
+
 #[derive(Debug, Clone, Serialize)]
 pub struct PageRef {
     pub title: String,
@@ -25,61 +27,41 @@ pub struct Paginator {
     pub base_route: String,
 }
 
-/// Build paginators for a list of items at `base_route`, paginated by `per_page`.
-///
-/// `page_path` controls the URL segment used for pages 2..N (e.g. "page" -> /posts/page/2/).
-/// First page lives at `base_route` itself when `first_page_in_root` is true.
-pub fn paginate(
+/// Materialize each page reference once, directly into its destination page.
+/// Empty collections still generate their first list page.
+pub(crate) fn paginate(
     base_route: &str,
-    items: Vec<PageRef>,
-    per_page: usize,
-    page_path: &str,
-    first_page_in_root: bool,
+    mut items: impl ExactSizeIterator<Item = PageRef>,
+    per_page: Option<usize>,
+    config: &PaginationConfig,
 ) -> Vec<Paginator> {
     let total_items = items.len();
-    let per = per_page.max(1);
+    let per = per_page.unwrap_or(total_items).max(1);
     let total_pages = total_items.div_ceil(per).max(1);
 
     let mut out = Vec::with_capacity(total_pages);
     for n in 1..=total_pages {
-        let start = (n - 1) * per;
-        let end = (start + per).min(total_items);
-        let chunk = items[start..end].to_vec();
-
-        let route = page_url(base_route, n, page_path, first_page_in_root);
-        let prev_url = if n > 1 {
-            Some(page_url(base_route, n - 1, page_path, first_page_in_root))
-        } else {
-            None
-        };
-        let next_url = if n < total_pages {
-            Some(page_url(base_route, n + 1, page_path, first_page_in_root))
-        } else {
-            None
-        };
-
         out.push(Paginator {
             current: n,
             total_pages,
             total_items,
-            items: chunk,
-            prev_url,
-            next_url,
-            route_path: route,
-            base_route: base_route.to_string(),
+            items: items.by_ref().take(per).collect(),
+            prev_url: (n > 1).then(|| page_url(base_route, n - 1, config)),
+            next_url: (n < total_pages).then(|| page_url(base_route, n + 1, config)),
+            route_path: page_url(base_route, n, config),
+            base_route: base_route.to_owned(),
         });
     }
     out
 }
 
-pub(crate) fn first_page_url(base: &str, config: &crate::config::PaginationConfig) -> String {
-    page_url(base, 1, &config.page_path, config.first_page_in_root)
+pub(crate) fn first_page_url(base: &str, config: &PaginationConfig) -> String {
+    page_url(base, 1, config)
 }
 
-fn page_url(base: &str, n: usize, page_path: &str, first_in_root: bool) -> String {
-    if n == 1 && first_in_root {
+fn page_url(base: &str, n: usize, config: &PaginationConfig) -> String {
+    if n == 1 && config.first_page_in_root {
         return base.to_string();
     }
-    let trimmed = base.trim_end_matches('/');
-    format!("{}/{}/{}/", trimmed, page_path, n)
+    format!("{}/{}/{n}/", base.trim_end_matches('/'), config.page_path)
 }

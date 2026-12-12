@@ -63,7 +63,7 @@ resolve_version() {
 }
 
 main() {
-  local target version tag asset url tmp stage
+  local target version tag asset url stage
 
   target="$(detect_target)"
   tag="$(resolve_version)"
@@ -75,12 +75,18 @@ main() {
   log "version: ${tag}"
   log "downloading: ${url}"
 
-  tmp=$(mktemp -d)
-  trap 'rm -rf "${tmp}"' EXIT
-
   if ! curl -fsSL "${url}" -o "${tmp}/${asset}"; then
     err "failed to download ${asset}. Does this release include a build for ${target}?"
   fi
+
+  curl -fsSL "${url%/*}/SHA256SUMS" -o "$tmp/SHA256SUMS" || err "failed to download SHA256SUMS"
+  local digest
+  if command -v sha256sum >/dev/null; then
+    digest=$(sha256sum < "$tmp/$asset")
+  else
+    digest=$(shasum -a 256 < "$tmp/$asset")
+  fi
+  grep -Fxq "${digest%% *}  $asset" "$tmp/SHA256SUMS" || err "checksum verification failed"
 
   log "extracting"
   tar -xzf "${tmp}/${asset}" -C "${tmp}"
@@ -104,4 +110,6 @@ main() {
   esac
 }
 
+tmp=$(mktemp -d)
+trap 'rm -rf -- "$tmp"' EXIT
 main "$@"

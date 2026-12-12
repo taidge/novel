@@ -1,138 +1,126 @@
 use std::marker::PhantomData;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use rust_embed::Embed;
 use walkdir::WalkDir;
 
-use crate::error::NovelResult;
+use crate::error::{NovelError, NovelResult};
 
-/// Abstraction over documentation file sources.
-///
-/// Implementations provide access to documentation files regardless of
-/// whether they live on the filesystem or are embedded via `rust-embed`.
-///
-/// All fallible methods return [`NovelResult`] so callers get a uniform
-/// structured-error surface (F8). Filesystem failures map to
-/// `NovelError::Io`; "not found in embed" is reported as an
-/// `Io { kind = NotFound }` since semantically it's the same condition.
-pub trait DocsSource: Send + Sync {
-    /// List all file paths relative to docs root (forward-slash separated).
-    fn list_files(&self) -> Vec<String>;
-
-    /// Read a file as a UTF-8 string.
-    fn read_to_string(&self, relative_path: &str) -> NovelResult<String>;
-
-    /// Read a file as raw bytes.
-    fn read_bytes(&self, relative_path: &str) -> NovelResult<Vec<u8>>;
-
-    /// Check whether a file exists.
-    fn exists(&self, relative_path: &str) -> bool;
-}
-
-// ---------------------------------------------------------------------------
-// DirSource -- filesystem-backed
-// ---------------------------------------------------------------------------
-
-pub(crate) struct DirSource {
-    docs_root: PathBuf,
-}
-
-impl DirSource {
-    pub fn new(docs_root: PathBuf) -> Self {
-        Self { docs_root }
+/// Storage adapters only enumerate keys and read bytes. Paths are relative
+/// to the documentation root, regardless of locale and version.
+pub trait Input: Send + Sync {
+    fn list_files(&self) -> NovelResult<Vec<String>>;
+    fn read_bytes(&self, key: &str) -> NovelResult<Vec<u8>>;
+    fn root(&self) -> Option<&Path> {
+        None
     }
-
-    fn source_path(&self, relative_path: &str) -> NovelResult<PathBuf> {
-        Ok(crate::util::safe_join_relative(
-            &self.docs_root,
-            std::path::Path::new(relative_path),
-        )?)
+    fn read_to_string(&self, key: &str) -> NovelResult<String> {
+        let bytes = self.read_bytes(key)?;
+        String::from_utf8(bytes).map_err(|error| NovelError::Data {
+            file: key.into(),
+            message: error.to_string(),
+        })
     }
 }
 
-impl DocsSource for DirSource {
-    fn list_files(&self) -> Vec<String> {
+pub struct DirSource(pub PathBuf);
+
+impl Input for DirSource {
+    fn list_files(&self) -> NovelResult<Vec<String>> {
+        if !self.0.is_dir() {
+            return Err(NovelError::Config(format!(
+                "Docs root directory does not exist: {}",
+                self.0.display()
+            )));
+        }
         let mut files = Vec::new();
-        for entry in WalkDir::new(&self.docs_root)
-            .into_iter()
-            .filter_map(|e| e.ok())
-        {
-            let path = entry.path();
-            if !path.is_file() {
+        for entry in WalkDir::new(&self.0) {
+            let entry = entry.map_err(|error| NovelError::Data {
+                file: self.0.display().to_string(),
+                message: error.to_string(),
+            })?;
+            if !(entry.file_type().is_file()
+                || (entry.file_type().is_symlink() && entry.path().is_file()))
+            {
                 continue;
             }
-            if let Ok(relative) = path.strip_prefix(&self.docs_root) {
-                files.push(relative.to_string_lossy().replace('\\', "/"));
-            }
+            let path = entry.path();
+            let relative = path.strip_prefix(&self.0).expect("entry under docs root");
+            let key = relative.to_str().ok_or_else(|| NovelError::Data {
+                file: path.display().to_string(),
+                message: "invalid UTF-8 file name".into(),
+            })?;
+            files.push(key.replace(std::path::MAIN_SEPARATOR, "/"));
         }
-        files
+        Ok(files)
     }
 
-    fn read_to_string(&self, relative_path: &str) -> NovelResult<String> {
-        let path = self.source_path(relative_path)?;
-        Ok(std::fs::read_to_string(path)?)
+    fn read_bytes(&self, key: &str) -> NovelResult<Vec<u8>> {
+        Ok(std::fs::read(crate::util::safe_join_relative(
+            &self.0, key,
+        )?)?)
     }
 
-    fn read_bytes(&self, relative_path: &str) -> NovelResult<Vec<u8>> {
-        let path = self.source_path(relative_path)?;
-        Ok(std::fs::read(path)?)
-    }
-
-    fn exists(&self, relative_path: &str) -> bool {
-        self.source_path(relative_path)
-            .map(|path| path.exists())
-            .unwrap_or(false)
+    fn root(&self) -> Option<&Path> {
+        Some(&self.0)
     }
 }
 
-// ---------------------------------------------------------------------------
-// EmbedSource -- rust-embed-backed
-// ---------------------------------------------------------------------------
+pub struct EmbedSource<E>(pub PhantomData<E>);
 
-pub(crate) struct EmbedSource<E: Embed> {
-    _marker: PhantomData<E>,
-}
-
-impl<E: Embed> EmbedSource<E> {
-    pub fn new() -> Self {
-        Self {
-            _marker: PhantomData,
-        }
-    }
-}
-
-impl<E: Embed + Send + Sync> DocsSource for EmbedSource<E> {
-    fn list_files(&self) -> Vec<String> {
-        E::iter().map(|f| f.to_string()).collect()
+impl<E: Embed + Send + Sync> Input for EmbedSource<E> {
+    fn list_files(&self) -> NovelResult<Vec<String>> {
+        Ok(E::iter().map(|key| key.into_owned()).collect())
     }
 
-    fn read_to_string(&self, relative_path: &str) -> NovelResult<String> {
-        let file = E::get(relative_path).ok_or_else(|| {
+    fn read_bytes(&self, key: &str) -> NovelResult<Vec<u8>> {
+        let file = E::get(key).ok_or_else(|| {
             std::io::Error::new(
                 std::io::ErrorKind::NotFound,
-                format!("File not found in embed: {}", relative_path),
+                format!("File not found in embed: {key}"),
             )
         })?;
-        String::from_utf8(file.data.to_vec()).map_err(|e| {
-            std::io::Error::new(
-                std::io::ErrorKind::InvalidData,
-                format!("embedded file {} is not valid UTF-8: {}", relative_path, e),
-            )
-            .into()
+        Ok(file.data.into_owned())
+    }
+}
+
+/// Scope-local keys keep collection markers, navigation and route identity
+/// independent of a language's physical directory.
+pub(crate) struct DocsSource<'a> {
+    input: &'a dyn Input,
+    prefix: String,
+    pub files: Vec<String>,
+}
+
+impl<'a> DocsSource<'a> {
+    pub fn new(input: &'a dyn Input, root: &Path, files: &[String]) -> NovelResult<Self> {
+        let mut prefix = root.to_string_lossy().replace('\\', "/");
+        if !prefix.is_empty() {
+            prefix.push('/');
+        }
+        let files: Vec<_> = files
+            .iter()
+            .filter_map(|key| key.strip_prefix(&prefix).map(str::to_owned))
+            .collect();
+        if !prefix.is_empty() && files.is_empty() {
+            return Err(NovelError::Config(format!(
+                "Missing or empty documentation scope: {prefix}"
+            )));
+        }
+        Ok(Self {
+            input,
+            prefix,
+            files,
         })
     }
 
-    fn read_bytes(&self, relative_path: &str) -> NovelResult<Vec<u8>> {
-        let file = E::get(relative_path).ok_or_else(|| {
-            std::io::Error::new(
-                std::io::ErrorKind::NotFound,
-                format!("File not found in embed: {}", relative_path),
-            )
-        })?;
-        Ok(file.data.to_vec())
+    pub fn read_to_string(&self, key: &str) -> NovelResult<String> {
+        self.input.read_to_string(&format!("{}{key}", self.prefix))
     }
 
-    fn exists(&self, relative_path: &str) -> bool {
-        E::get(relative_path).is_some()
+    pub fn exists(&self, key: &str) -> bool {
+        self.files
+            .binary_search_by(|file| file.as_str().cmp(key))
+            .is_ok()
     }
 }

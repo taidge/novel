@@ -5,6 +5,8 @@ description: Configure Novel with novel.toml and understand the options that con
 
 # Configuration
 
+Novel rejects unknown keys in site settings, collection settings and page front matter. Put plugin options in `[plugins.<name>]` and custom page fields under `extra` in front matter. Each `sass.entries` item must contain exactly two non-empty paths, input and output. Configured Sass and image processing require the corresponding Cargo features and a filesystem project.
+
 Novel is configured via a `novel.toml` file in your project root. All fields are optional and have sensible defaults.
 
 ## Basic Options
@@ -169,7 +171,6 @@ load_paths = ["assets/scss"]
 # Image resize (requires `images` cargo feature)
 [images]
 sizes   = [400, 800, 1600]
-quality = 82
 ```
 
 ## Versioning

@@ -92,7 +92,10 @@ dir = "chinese"
     let recorder = RecordPages::default();
     let site = DirNovel::load(root.path())
         .unwrap()
-        .plugin(recorder.clone())
+        .plugin({
+            let recorder = recorder.clone();
+            move || recorder.clone()
+        })
         .build()
         .unwrap();
     let observed = recorder.built.lock().unwrap();
@@ -167,7 +170,10 @@ fn conflicting_virtual_page_fails_before_built_callbacks() {
     let observed = Arc::new(Mutex::new(Vec::new()));
     let err = DirNovel::load(root.path())
         .unwrap()
-        .plugin(ConflictingPage(observed.clone()))
+        .plugin({
+            let observed = observed.clone();
+            move || ConflictingPage(observed.clone())
+        })
         .build()
         .err()
         .unwrap();

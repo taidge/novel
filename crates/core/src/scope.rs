@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use crate::config::{LocaleConfig, SiteConfig, VersionConfig, VersioningConfig};
@@ -22,23 +22,51 @@ pub(crate) struct RenderScope {
     pub nav: Vec<NavItem>,
 }
 
-pub(crate) fn build_scopes<'a>(
-    site: &'a SiteConfig,
-    root: &Path,
-) -> anyhow::Result<Vec<BuildScope<'a>>> {
+pub(crate) fn build_scopes(site: &SiteConfig) -> anyhow::Result<Vec<BuildScope<'_>>> {
+    let root = Path::new("");
     let mut versions = vec![(None, root.to_path_buf(), String::new(), true)];
-    if let Some(settings) = site.versions.as_ref().filter(|v| !v.items.is_empty()) {
+    if let Some(settings) = &site.versions {
+        anyhow::ensure!(
+            settings
+                .items
+                .iter()
+                .any(|v| is_current_version(settings, &v.code)),
+            "Current documentation version {:?} is not configured",
+            settings.current
+        );
+        let mut codes = HashSet::new();
         versions.clear();
         for version in &settings.items {
-            if version.code.trim().is_empty() {
-                anyhow::bail!("Documentation version code is empty");
-            }
+            validate_code("version", &version.code, &mut codes)?;
+            let path = version_route_prefix(settings, version);
+            anyhow::ensure!(
+                !path.contains(['?', '#', '\\'])
+                    && !path.split('/').any(|c| matches!(c, "." | ".."))
+                    && !path.contains("//"),
+                "Invalid documentation version prefix: {path}"
+            );
             versions.push((
                 Some(version),
                 crate::util::safe_join_relative(root, version_dir(version))?,
-                version_route_prefix(settings, version),
+                path,
                 is_current_version(settings, &version.code),
             ));
+        }
+    }
+    if let Some(i18n) = &site.i18n {
+        anyhow::ensure!(
+            i18n.locales.iter().any(|l| l.code == i18n.default_locale),
+            "Default locale {:?} is not configured",
+            i18n.default_locale
+        );
+        let mut codes = HashSet::new();
+        for locale in &i18n.locales {
+            validate_code("locale", &locale.code, &mut codes)?;
+            anyhow::ensure!(
+                !locale.dir.trim().is_empty(),
+                "Missing directory for locale {}",
+                locale.code
+            );
         }
     }
     let mut scopes = Vec::new();
@@ -65,7 +93,30 @@ pub(crate) fn build_scopes<'a>(
             });
         }
     }
+    let mut prefixes = HashSet::new();
+    for scope in &scopes {
+        anyhow::ensure!(
+            prefixes.insert(&scope.prefix),
+            "Duplicate documentation route prefix: {:?}",
+            scope.prefix
+        );
+    }
     Ok(scopes)
+}
+
+fn validate_code(kind: &str, code: &str, codes: &mut HashSet<String>) -> anyhow::Result<()> {
+    anyhow::ensure!(
+        !code.is_empty()
+            && !matches!(code, "." | "..")
+            && !code.contains(['/', '\\', '?', '#'])
+            && !code.contains(char::is_whitespace),
+        "Invalid {kind} code: {code:?}"
+    );
+    anyhow::ensure!(
+        codes.insert(code.to_ascii_lowercase()),
+        "Duplicate {kind} code: {code}"
+    );
+    Ok(())
 }
 
 pub(crate) fn rewrite_base_links_in_html(html: &str, base: &str) -> String {
@@ -197,12 +248,12 @@ pub(crate) fn prefix_route(prefix: &str, route: &str) -> String {
     }
 }
 
-fn prefix_nav_items(nav: Vec<NavItem>, prefix: &str) -> Vec<NavItem> {
+fn prefix_nav_items(nav: Vec<NavItem>, prefix: &str, known_prefixes: &[String]) -> Vec<NavItem> {
     nav.into_iter()
         .map(|mut item| {
-            item.url = prefix_version_path(&item.url, prefix, &[]);
+            item.url = prefix_version_path(&item.url, prefix, known_prefixes);
             if let Some(ref mut active_match) = item.active_match {
-                *active_match = prefix_version_path(active_match, prefix, &[]);
+                *active_match = prefix_version_path(active_match, prefix, known_prefixes);
             }
             item
         })
@@ -212,6 +263,7 @@ fn prefix_nav_items(nav: Vec<NavItem>, prefix: &str) -> Vec<NavItem> {
 fn prefix_sidebar_map(
     sidebar: HashMap<String, Vec<SidebarItem>>,
     prefix: &str,
+    known_prefixes: &[String],
 ) -> HashMap<String, Vec<SidebarItem>> {
     if prefix.is_empty() {
         return sidebar;
@@ -220,20 +272,24 @@ fn prefix_sidebar_map(
         .into_iter()
         .map(|(key, items)| {
             (
-                prefix_route(prefix, &key),
-                prefix_sidebar_items(items, prefix),
+                prefix_version_path(&key, prefix, known_prefixes),
+                prefix_sidebar_items(items, prefix, known_prefixes),
             )
         })
         .collect()
 }
 
-fn prefix_sidebar_items(items: Vec<SidebarItem>, prefix: &str) -> Vec<SidebarItem> {
+fn prefix_sidebar_items(
+    items: Vec<SidebarItem>,
+    prefix: &str,
+    known_prefixes: &[String],
+) -> Vec<SidebarItem> {
     items
         .into_iter()
         .map(|item| match item {
             SidebarItem::Link { text, url } => SidebarItem::Link {
                 text,
-                url: prefix_version_path(&url, prefix, &[]),
+                url: prefix_version_path(&url, prefix, known_prefixes),
             },
             SidebarItem::Group {
                 text,
@@ -242,7 +298,7 @@ fn prefix_sidebar_items(items: Vec<SidebarItem>, prefix: &str) -> Vec<SidebarIte
             } => SidebarItem::Group {
                 text,
                 collapsed,
-                items: prefix_sidebar_items(items, prefix),
+                items: prefix_sidebar_items(items, prefix, known_prefixes),
             },
             SidebarItem::Divider => SidebarItem::Divider,
         })
@@ -255,8 +311,24 @@ pub(crate) fn apply_scope(
     known_prefixes: &[String],
 ) {
     let prefix = &scope.prefix;
-    result.nav = prefix_nav_items(std::mem::take(&mut result.nav), prefix);
-    result.sidebar = prefix_sidebar_map(std::mem::take(&mut result.sidebar), prefix);
+    result.nav = prefix_nav_items(
+        std::mem::take(&mut result.nav),
+        prefix,
+        if scope.config.theme.nav.is_empty() {
+            &[]
+        } else {
+            known_prefixes
+        },
+    );
+    result.sidebar = prefix_sidebar_map(
+        std::mem::take(&mut result.sidebar),
+        prefix,
+        if scope.config.theme.sidebar.is_empty() {
+            &[]
+        } else {
+            known_prefixes
+        },
+    );
     for page in &mut result.pages {
         page.route.version = scope.version.map(|v| v.code.clone());
         page.route.locale = scope.locale.map(|l| l.code.clone());
@@ -278,6 +350,12 @@ pub(crate) fn apply_scope(
         }
 
         if !prefix.is_empty() {
+            if let Some(target) = &mut page.frontmatter.redirect {
+                *target = prefix_version_path(target, prefix, known_prefixes);
+            }
+            for alias in &mut page.frontmatter.aliases {
+                *alias = prefix_version_path(alias, prefix, known_prefixes);
+            }
             page.content_html =
                 rewrite_version_links_in_html(&page.content_html, prefix, known_prefixes);
             if let Some(ref mut summary) = page.summary_html {
@@ -358,7 +436,7 @@ fn prefix_version_path(path: &str, prefix: &str, known_prefixes: &[String]) -> S
     for known in known_prefixes {
         let exact = known.as_str();
         let nested = format!("{}/", known.trim_end_matches('/'));
-        if path == exact || path.starts_with(&nested) {
+        if path.split(['?', '#']).next() == Some(exact) || path.starts_with(&nested) {
             return path.to_string();
         }
     }

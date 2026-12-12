@@ -47,9 +47,24 @@ fn front_matter_accepts_the_yaml_used_in_markdown_documents() {
 fn search_records_keep_the_browser_json_shape() {
     let record = serde_json::json!({
         "route_path": "/guide", "title": "Guide", "description": "Get started",
-        "headers": ["Setup"], "content": "Guide text",
+        "content": "Guide introduction",
         "sections": [{"anchor":"setup","heading":"Setup","content":"Install"}]
     });
     let entry: SearchIndexEntry = serde_json::from_value(record.clone()).unwrap();
     assert_eq!(serde_json::to_value(entry).unwrap(), record);
+}
+
+#[cfg(feature = "engine")]
+#[test]
+fn indexed_heading_keeps_image_alt_text() {
+    use novel_core::{DirNovel, Novel};
+    let root = tempfile::tempdir().unwrap();
+    std::fs::write(
+        root.path().join("index.md"),
+        "# Home\n\n## ![Kubernetes](logo.svg)",
+    )
+    .unwrap();
+    let site = DirNovel::new(root.path()).build().unwrap();
+    let data: serde_json::Value = serde_json::from_str(&site.search_index_json().unwrap()).unwrap();
+    assert_eq!(data[0]["sections"][0]["heading"], "Kubernetes");
 }

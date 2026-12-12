@@ -277,17 +277,22 @@ function toggleSidebar() {
                     if (sec.content.toLowerCase().indexOf(q) >= 0) secScore += 2;
                     else if (fuzzyMatch(sec.content.substring(0, 200).toLowerCase(), queryGrams, 0.2)) secScore += 1;
                     if (secScore > 0) {
-                        matchedSections.push({ section: sec, score: secScore });
+                        // Only two section links are rendered per page.
+                        var match = { section: sec, score: secScore };
+                        if (!matchedSections.length || secScore > matchedSections[0].score) {
+                            matchedSections.unshift(match);
+                            if (matchedSections.length > 2) matchedSections.pop();
+                        } else if (matchedSections.length < 2 || secScore > matchedSections[1].score) {
+                            matchedSections[1] = match;
+                        }
                         score += secScore;
                     }
                 }
             }
 
-            // Content matching (fallback)
-            if (score === 0) {
-                if (item.content.toLowerCase().indexOf(q) >= 0) score += 2;
-                else if (item.headers && item.headers.some(function(h) { return h.toLowerCase().indexOf(q) >= 0; })) score += 5;
-            }
+            // The lead lives outside sections. Never reconstruct a second
+            // copy of the full page to search its opening paragraphs.
+            if (item.content.toLowerCase().indexOf(q) >= 0) score += 2;
 
             if (score > 0) {
                 results.push({

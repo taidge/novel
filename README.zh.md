@@ -50,7 +50,6 @@ my-docs/
 ├── docs/
 │   ├── index.md          # 首页
 │   └── guide/
-│       ├── _meta.json    # 侧边栏顺序
 │       ├── getting-started.md
 │       └── markdown.md
 ├── novel.toml            # 配置文件

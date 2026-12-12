@@ -52,12 +52,13 @@ strip_frontmatter = true
 把 Novel 作为库使用时,注册插件即可:
 
 ```rust
+use novel_core::Novel;
 use novel_core::plugins::LlmsTxtPlugin;
 use novel_core::plugins::MarkdownMirrorPlugin;
 
 let site = novel_core::DirNovel::new("docs")
-    .plugin(LlmsTxtPlugin)
-    .plugin(MarkdownMirrorPlugin)
+    .plugin(|| LlmsTxtPlugin)
+    .plugin(|| MarkdownMirrorPlugin)
     .build()?;
 ```
 

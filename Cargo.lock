@@ -864,6 +864,7 @@ version = "0.8.0"
 dependencies = [
  "anyhow",
  "novel-core",
+ "tempfile",
  "tracing",
  "tracing-subscriber",
 ]
@@ -1122,6 +1123,7 @@ dependencies = [
  "novel-core",
  "salvo",
  "serde_json",
+ "tempfile",
  "tokio",
  "tokio-stream",
  "tracing",

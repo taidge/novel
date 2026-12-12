@@ -40,6 +40,9 @@ pub struct PageData {
     pub title: String,
     pub description: String,
     pub content_html: String,
+    /// Author-written Markdown captured before plugin transforms. Never serialized into templates.
+    #[serde(skip)]
+    pub markdown_source: Option<std::sync::Arc<str>>,
     pub toc: Vec<TocItem>,
     pub frontmatter: FrontMatter,
     /// Git last updated timestamp

@@ -20,10 +20,9 @@ class Links(HTMLParser):
         self.hrefs = []
 
     def handle_starttag(self, tag, attrs):
-        if tag == "a":
-            href = dict(attrs).get("href")
-            if href:
-                self.hrefs.append(href)
+        attribute = {"a": "href", "link": "href", "script": "src", "img": "src"}.get(tag)
+        if attribute and (url := dict(attrs).get(attribute)):
+            self.hrefs.append(url)
 
 
 def check_links(directory):
@@ -75,10 +74,56 @@ def server(cli, project, command):
         process.wait(timeout=15)
 
 
+def check_diagnostics(cli, project):
+    docs = project / "docs"
+    docs.mkdir(parents=True)
+    config = project / "novel.toml"
+    page = docs / "index.md"
+    page.write_text("---\ndescription: Example\n---\n# Original\n", encoding="utf-8")
+    subprocess.run([cli, "--root", project, "build"], check=True)
+    published = project / "dist/index.html"
+    original = published.read_bytes()
+
+    def expect_failure(*messages):
+        result = subprocess.run(
+            [cli, "--root", project, "check"],
+            env=dict(os.environ, RUST_LOG="warn", RUST_BACKTRACE="0"),
+            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, encoding="utf-8",
+        )
+        assert result.returncode != 0, result.stdout
+        for message in messages:
+            assert message in result.stdout, result.stdout
+        assert published.read_bytes() == original
+
+    page.write_text("# Changed\n\n[Missing](/absent)\n", encoding="utf-8")
+    for enabled in ("true", "false"):
+        config.write_text(f"[markdown]\ncheck_dead_links = {enabled}\n", encoding="utf-8")
+        expect_failure("Dead link:", "/absent", "Missing description:", "2 issue(s) found")
+
+    page.write_text("---\ndescription: Example\n---\n# Changed\n", encoding="utf-8")
+    asset = docs / "assets/main.js"
+    asset.parent.mkdir()
+    asset.write_text("duplicate", encoding="utf-8")
+    expect_failure("Conflicting output", "main.js")
+    asset.unlink()
+
+    posts = docs / "posts"
+    posts.mkdir()
+    (posts / "example.md").write_text("---\ndescription: Example\n---\n# Post\n", encoding="utf-8")
+    collection = posts / "_collection.toml"
+    collection.write_text('list_layout = "missing-list"', encoding="utf-8")
+    expect_failure("missing-list.html")
+    collection.write_text('list_layout = "list"', encoding="utf-8")
+    subprocess.run([cli, "--root", project, "check"], check=True)
+    assert published.read_bytes() == original
+    assert not (project / "dist/posts").exists()
+
+
 def run(cli, root):
     def command(project, *args):
         subprocess.run([cli, "--root", project, *args], check=True)
 
+    check_diagnostics(cli, root / "diagnostics")
     command(root, "init", "starter")
     project = root / "starter"
     command(project, "build")

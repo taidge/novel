@@ -61,17 +61,26 @@ enum Commands {
         #[arg(default_value = "my-docs")]
         name: String,
     },
-    /// Check the site for issues (dead links, missing descriptions, orphan pages)
+    /// Check links, descriptions, sidebar membership and generated output without publishing
     Check,
     /// Delete the output directory
     Clean,
     /// Create a new documentation page
     New {
-        /// Page path relative to docs root (without .md extension)
+        /// Page path relative to the selected language/version (without .md extension)
         path: String,
-        /// Page layout (doc, page, blog)
+        /// Page layout (doc, page, blog, home)
         #[arg(long, default_value = "doc")]
         layout: String,
+        /// Locale code (defaults to the site's default locale)
+        #[arg(long)]
+        locale: Option<String>,
+        /// Documentation version code (defaults to the current version)
+        #[arg(long)]
+        version: Option<String>,
+        /// Page description used by search and novel check
+        #[arg(long, default_value = "")]
+        description: String,
     },
 }
 
@@ -125,8 +134,21 @@ async fn main() -> Result<()> {
         Commands::Clean => {
             clean::run_clean(&project_root)?;
         }
-        Commands::New { path, layout } => {
-            new_page::run_new_page(&project_root, &path, &layout)?;
+        Commands::New {
+            path,
+            layout,
+            locale,
+            version,
+            description,
+        } => {
+            new_page::run_new_page(
+                &project_root,
+                &path,
+                &layout,
+                locale.as_deref(),
+                version.as_deref(),
+                &description,
+            )?;
         }
     }
 

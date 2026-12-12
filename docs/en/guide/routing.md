@@ -7,6 +7,12 @@ description: Understand Novel file-based routing, output paths, clean URLs, and 
 
 Novel uses file-based routing. Every `.md` file in your `docs/` directory automatically becomes a page.
 
+## Creating a page
+
+Run `novel new guide/first-page --description "Install the tool"` to create a Markdown page. The starter uses automatic sidebar ordering, so the new guide appears without editing a navigation file. With a custom `_meta.json`, add the page to that list yourself.
+
+The path is relative to the default locale and current documentation version. Use `--locale zh --version v1` to choose another configured pair by code. Novel prints the resolved file and URL, and refuses unknown codes or existing files.
+
 ## Convention
 
 | File Path | Route URL |

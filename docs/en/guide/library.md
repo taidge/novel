@@ -37,7 +37,7 @@ The lightweight model includes `model::content::CollectionConfig` for `_collecti
 - `generate_pages(&self, input: &PageInputs<'_>) -> Vec<VirtualPage>` runs once per content scope. It receives visible source pages. Return a scope-local route such as `VirtualPage::new("/reference", "Reference", html)`. Novel applies publication rules, builds navigation and checks for route conflicts.
 - `on_page_built(&self, page: &PageData)` receives the final page after the whole site passes validation, including its navigation, translations and version links. Import `ParsedPage`, `PageInputs` and `VirtualPage` from `novel_core::plugin`.
   Novel matches translations and versions by source key. Virtual pages have no source key and their translation and version lists are empty.
-- Call `.with_standard_plugins()` to use the CLI's output plugins in an embedded build. Use `.plugin(my_plugin)` for individual extensions.
+- Call `.with_standard_plugins()` to use the CLI's output plugins in an embedded build. On the development branch, individual plugins take a factory such as `.plugin(MyPlugin::default)` or `.plugin(|| MyPlugin::new())`. Each build creates fresh instances and keeps them for subsequent writes. Only share external state across builds intentionally, for example for metrics. The 0.8 release takes a plugin instance directly.
 - Pass a `novel_core::template::TemplateRenderer` to `.with_renderer(renderer)` on either builder to select your own backend. Implementations receive `RenderContext<'_>` for regular pages, generated lists and error pages. `template::Paginator` and `template::PageRef` name the pagination types. `Plugin::register_template_helpers` extends the built-in MiniJinja backend.
 
 ## Quick Start
@@ -96,8 +96,15 @@ Available builder methods:
 | `site_url()` | Full URL for sitemap/RSS |
 | `theme()` | Replace the theme config |
 | `with_theme()` | Mutate theme config via closure |
-| `config()` | Replace the entire `SiteConfig` |
-| `project_root()` | Override project root for file embeds |
+| `config()` | Replace settings while keeping the selected input root |
+
+### Content roots and scopes
+
+Choose the input when constructing the builder. `DirNovel::new("book/content")` keeps reading from that directory even after `.config(...)` or `.config_mut()`. `DirNovel::load(root)` resolves `docs_dir` from the project configuration once. Create another builder to switch inputs. The former `.project_root(...)` setter has been removed. Put the desired relative `docs_dir` in the project's `novel.toml` when file embeds need a different project root.
+
+`EmbedNovel::<Docs>::new().config(config)` treats the embedded files as the contents of the documentation root. It uses the same version and language directories, collection markers, navigation, public asset paths and `data/` files as a directory build. Only physical files have absolute paths and Git timestamps.
+
+Every configured language and version directory must contain files. The configured current version and default language must exist. Each language of the current version needs a published home page for the root redirect. Missing scopes and conflicting route prefixes stop the build before publication. Data paths with the same key (such as `data/team.toml` and `data/team.json`) or overlapping keys (such as `data/team.json` and `data/team/member.json`) are rejected.
 
 ## The `BuiltSite`
 

@@ -37,7 +37,7 @@ novel-core = "0.8"
 - `generate_pages(&self, input: &PageInputs<'_>) -> Vec<VirtualPage>` 在每个内容作用域执行一次，只接收其中可见的源页面。插件用 `VirtualPage::new("/reference", "参考", html)` 提供当前作用域的路由、标题和正文。Novel 统一处理发布条件、导航与路由冲突检查。
 - `on_page_built(&self, page: &PageData)` 在整站校验通过后接收最终页面，此时可以读取上下篇、翻译和版本链接。`ParsedPage`、`PageInputs` 和 `VirtualPage` 均从 `novel_core::plugin` 导入。
   翻译与版本通过源文件标识匹配，虚拟页没有源文件，因此这两个列表为空。
-- 嵌入式构建通过 `.with_standard_plugins()` 使用 CLI 的输出插件，也可用 `.plugin(my_plugin)` 单独注册扩展。
+- 嵌入式构建通过 `.with_standard_plugins()` 使用 CLI 的输出插件，开发分支使用工厂注册单个扩展，例如 `.plugin(MyPlugin::default)` 或 `.plugin(|| MyPlugin::new())`。每次构建都会创建新实例，后续写盘始终使用该次构建的实例。仅在需要跨构建统计等场景显式共享状态。已发布的 0.8 版直接接收插件实例。
 - 两个 builder 都可以用 `.with_renderer(renderer)` 接入 `novel_core::template::TemplateRenderer` 实现。普通页面、列表和错误页均使用 `RenderContext<'_>` 传递模板数据，分页类型可从 `template::Paginator` 和 `template::PageRef` 导入。`Plugin::register_template_helpers` 用于扩展内置 MiniJinja 后端。
 
 ## 快速开始
@@ -96,8 +96,15 @@ site.write_to("./output")?;
 | `site_url()` | 用于 sitemap / RSS 的完整 URL |
 | `theme()` | 替换主题配置 |
 | `with_theme()` | 通过闭包修改主题配置 |
-| `config()` | 替换整个 `SiteConfig` |
-| `project_root()` | 覆盖用于文件嵌入的项目根目录 |
+| `config()` | 替换设置并保留原内容根目录 |
+
+### 内容根目录与作用域
+
+构造时选择内容来源。`DirNovel::new("book/content")` 在调用 `.config(...)` 或 `.config_mut()` 后仍读取原目录。`DirNovel::load(root)` 在加载时解析一次项目配置中的 `docs_dir`。如需切换内容目录，请新建构建器。原有的 `.project_root(...)` 方法已移除。若文件嵌入需要从另一项目根目录解析，在该项目的 `novel.toml` 中设置相对的 `docs_dir`。
+
+`EmbedNovel::<Docs>::new().config(config)` 将嵌入文件视为文档根目录的内容。版本和语言目录、集合标记、导航、公开资源路径、`data/` 文件与磁盘构建使用相同的解析规则。只有磁盘文件有绝对路径和 Git 时间。
+
+配置中的语言和版本目录都必须包含文件，且当前版本和默认语言必须存在。当前版本的每种语言都需要可发布的首页，供根页面跳转。作用域缺失或 URL 前缀重复会在发布前中止构建。数据键同名（例如 `data/team.toml` 和 `data/team.json`）或冲突（例如 `data/team.json` 和 `data/team/member.json`）也会报错。
 
 ## `BuiltSite`
 

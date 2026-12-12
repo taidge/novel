@@ -59,8 +59,8 @@ title = "本地手册"
     }
     let site = DirNovel::load(root)
         .unwrap()
-        .plugin(novel_core::plugins::FeedPlugin)
-        .plugin(novel_core::plugins::MarkdownMirrorPlugin)
+        .plugin(|| novel_core::plugins::FeedPlugin)
+        .plugin(|| novel_core::plugins::MarkdownMirrorPlugin)
         .build()
         .unwrap();
     let article = site.page("/zh/posts/one").unwrap();
@@ -174,8 +174,8 @@ fn redirects_can_replace_pages_but_other_outputs_cannot_overwrite_one_another() 
     write(root, "docs/old.md", "---\nredirect: /\n---\n# Old");
     let mut builder = DirNovel::load(root)
         .unwrap()
-        .plugin(RedirectsPlugin)
-        .plugin(RobotsPlugin);
+        .plugin(|| RedirectsPlugin)
+        .plugin(|| RobotsPlugin);
     let output = root.join("dist");
     builder.build().unwrap().write_to(&output).unwrap();
     let redirect = fs::read_to_string(output.join("old/index.html")).unwrap();

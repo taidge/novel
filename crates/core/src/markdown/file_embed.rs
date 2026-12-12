@@ -1,4 +1,4 @@
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
 use anyhow::{Context, Result};
@@ -63,6 +63,15 @@ pub fn read_embedded_file(
     current_file_dir: &Path,
     project_root: &Path,
 ) -> Result<String> {
+    read_embedded_input(embed, current_file_dir, project_root).map(|(_, content)| content)
+}
+
+/// Report the canonical file used by the reader so a watcher need not reimplement path resolution.
+pub(crate) fn read_embedded_input(
+    embed: &FileEmbed,
+    current_file_dir: &Path,
+    project_root: &Path,
+) -> Result<(PathBuf, String)> {
     let project_root = project_root
         .canonicalize()
         .with_context(|| format!("Failed to resolve project root: {}", project_root.display()))?;
@@ -92,11 +101,11 @@ pub fn read_embedded_file(
         let start = start.saturating_sub(1); // convert to 0-indexed
         let end = end.min(lines.len());
         if start >= end {
-            return Ok(String::new());
+            return Ok((resolved, String::new()));
         }
-        Ok(lines[start..end].join("\n"))
+        Ok((resolved, lines[start..end].join("\n")))
     } else {
-        Ok(content)
+        Ok((resolved, content))
     }
 }
 

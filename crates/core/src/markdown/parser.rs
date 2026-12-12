@@ -10,7 +10,7 @@ use regex::Regex;
 use slug::slugify;
 
 use super::container::preprocess_containers;
-use super::file_embed::{parse_file_embed, read_embedded_file};
+use super::file_embed::{parse_file_embed, read_embedded_input};
 use super::highlight::highlight_code;
 use crate::frontmatter::validate_frontmatter;
 use crate::model::content::FrontMatter;
@@ -149,6 +149,7 @@ impl MarkdownProcessor {
         }
 
         let parser = Parser::new_ext(&processed, options);
+        let mut embedded_files = Vec::new();
         let source_file_path = if file_path.is_absolute() {
             file_path.to_path_buf()
         } else if let Some(ref source_root) = self.source_root {
@@ -269,15 +270,10 @@ impl MarkdownProcessor {
                         if let Some(ref project_root) = self.project_root
                             && let Some(embed) = parse_file_embed(&code_info)
                         {
-                            match read_embedded_file(&embed, file_dir, project_root) {
-                                Ok(file_content) => {
-                                    code_content = file_content;
-                                }
-                                Err(e) => {
-                                    tracing::warn!("Failed to embed file: {}", e);
-                                    code_content = format!("Error embedding file: {}", e);
-                                }
-                            }
+                            let (path, contents) =
+                                read_embedded_input(&embed, file_dir, project_root)?;
+                            embedded_files.push(path);
+                            code_content = contents;
                         }
 
                         // Parse title from info string
@@ -398,6 +394,8 @@ impl MarkdownProcessor {
         };
 
         Ok(ParsedPage {
+            markdown_source: None,
+            embedded_files,
             route,
             title,
             description,
@@ -612,13 +610,14 @@ fn unique_heading_id(text: &str, seen: &mut HashMap<String, usize>) -> String {
     if base.is_empty() {
         base = "section".to_string();
     }
-    let count = seen.entry(base.clone()).or_insert(0);
-    *count += 1;
-    if *count == 1 {
-        base
-    } else {
-        format!("{}-{}", base, count)
+    let mut candidate = base.clone();
+    while seen.contains_key(&candidate) {
+        let count = seen.get_mut(&base).expect("base slug is reserved");
+        *count += 1;
+        candidate = format!("{base}-{count}");
     }
+    seen.insert(candidate.clone(), 1);
+    candidate
 }
 
 /// Parse title="..." from code fence info string

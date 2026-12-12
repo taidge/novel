@@ -84,11 +84,11 @@ pub(crate) fn file_path_to_route(relative_path: &Path) -> String {
 /// Resolve each public input asset against its configured output scope. The
 /// source directory name can differ from a locale code or version prefix.
 pub(crate) fn static_asset_routes(
-    source: &dyn crate::source::DocsSource,
+    files: Vec<String>,
     scopes: &[crate::scope::RenderScope],
 ) -> Vec<(String, String)> {
     let mut routes = Vec::new();
-    for file in source.list_files() {
+    for file in files {
         let source = Path::new(&file);
         let matches = scopes.iter().filter_map(|scope| {
             source

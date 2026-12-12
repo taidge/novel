@@ -1,6 +1,6 @@
 mod minijinja_engine;
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::Arc;
 
 use serde::Serialize;
@@ -115,7 +115,7 @@ pub struct RenderContext<'a> {
     pub edit_text: &'a str,
     pub git_updated_text: &'a str,
     pub theme_css_overrides: Option<String>,
-    pub custom_css_content: Option<String>,
+    pub custom_css_content: Option<&'a str>,
     pub asset_css: &'a str,
     pub asset_js: &'a str,
     pub not_found_title: &'a str,
@@ -136,8 +136,8 @@ pub struct RenderContext<'a> {
 
 /// Trait for pluggable template engine backends.
 ///
-/// Pass an implementation to [`DirNovel::with_renderer`](crate::DirNovel::with_renderer)
-/// or [`EmbedNovel::with_renderer`](crate::EmbedNovel::with_renderer) to render a site.
+/// Pass an implementation to [`with_renderer`](crate::SiteBuilder::with_renderer)
+/// on either [`crate::DirNovel`] or [`crate::EmbedNovel`] to render a site.
 /// The renderer receives a template name and a serializable context,
 /// and must return the rendered HTML string.
 ///
@@ -151,7 +151,7 @@ pub trait TemplateRenderer: Send + Sync {
 /// HTML template engine — public API wrapping a pluggable [`TemplateRenderer`].
 pub struct TemplateEngine {
     renderer: Arc<dyn TemplateRenderer>,
-    project_root: Option<PathBuf>,
+    custom_css_content: Option<String>,
     outputs: Vec<SiteOutput>,
     css_filename: String,
     js_filename: String,
@@ -167,7 +167,17 @@ impl TemplateEngine {
         plugins: &[Box<dyn Plugin>],
         config: &SiteConfig,
     ) -> NovelResult<Self> {
-        Self::for_build(project_root, plugins, config, None)
+        // Load data files from <project_root>/<docs_root>/data/ if available.
+        let site_data = match project_root {
+            Some(root) => {
+                let docs_root = crate::project::docs_root(config, root)
+                    .map_err(|e| NovelError::Config(e.to_string()))?;
+                crate::data::load_data(&docs_root)?
+            }
+            None => serde_json::Value::Object(Default::default()),
+        };
+
+        Self::for_build(project_root, plugins, config, None, site_data)
     }
 
     pub(crate) fn for_build(
@@ -175,7 +185,22 @@ impl TemplateEngine {
         plugins: &[Box<dyn Plugin>],
         config: &SiteConfig,
         custom: Option<Arc<dyn TemplateRenderer>>,
+        site_data: serde_json::Value,
     ) -> NovelResult<Self> {
+        config
+            .validate_assets()
+            .map_err(|error| NovelError::Config(error.to_string()))?;
+        if !config.sass.entries.is_empty() && (!cfg!(feature = "sass") || project_root.is_none()) {
+            return Err(NovelError::Config(
+                "sass.entries requires the sass feature and a filesystem project".into(),
+            ));
+        }
+        if !config.images.sizes.is_empty() && (!cfg!(feature = "images") || project_root.is_none())
+        {
+            return Err(NovelError::Config(
+                "images.sizes requires the images feature and a filesystem project".into(),
+            ));
+        }
         let renderer: Arc<dyn TemplateRenderer> = match (custom, config.template_engine.as_str()) {
             (Some(renderer), _) => renderer,
             (None, "minijinja" | "") => Arc::new(minijinja_engine::MiniJinjaRenderer::new(
@@ -201,19 +226,23 @@ impl TemplateEngine {
             ("style.css".to_string(), "main.js".to_string())
         };
 
-        // Load data files from <project_root>/<docs_root>/data/ if available.
-        let site_data = match project_root {
-            Some(root) => {
-                let docs_root = crate::project::docs_root(config, root)
-                    .map_err(|e| NovelError::Config(e.to_string()))?;
-                crate::data::load_data(&docs_root)?
-            }
-            None => serde_json::Value::Object(Default::default()),
-        };
+        let custom_css_content = config
+            .theme
+            .custom_css
+            .as_deref()
+            .map(|path| {
+                let full_path = crate::util::safe_join_relative(
+                    project_root.unwrap_or(Path::new(".")),
+                    Path::new(path),
+                )?;
+                std::fs::read_to_string(full_path)
+                    .map_err(|e| NovelError::Config(format!("custom_css {path}: {e}")))
+            })
+            .transpose()?;
 
         Ok(Self {
             renderer,
-            project_root: project_root.map(|p| p.to_path_buf()),
+            custom_css_content,
             outputs: plugins
                 .iter()
                 .flat_map(|p| p.outputs().iter().copied())
@@ -222,6 +251,10 @@ impl TemplateEngine {
             js_filename,
             site_data,
         })
+    }
+
+    fn has_manifest(&self, config: &SiteConfig) -> bool {
+        config.pwa.enabled && self.outputs.contains(&SiteOutput::Manifest)
     }
 
     // -- context helpers (engine-agnostic) ----------------------------------
@@ -238,15 +271,6 @@ impl TemplateEngine {
             .collect::<Vec<_>>()
             .join(" ");
         Some(css)
-    }
-
-    fn custom_css_content(&self, config: &SiteConfig) -> Option<String> {
-        let css_path = config.theme.custom_css.as_deref()?;
-        let full_path = match &self.project_root {
-            Some(root) => crate::util::safe_join_relative(root, Path::new(css_path)).ok()?,
-            None => crate::util::safe_join_relative(Path::new("."), Path::new(css_path)).ok()?,
-        };
-        std::fs::read_to_string(full_path).ok()
     }
 
     fn base_context<'a>(&'a self, config: &'a SiteConfig, nav: &'a [NavItem]) -> RenderContext<'a> {
@@ -267,7 +291,7 @@ impl TemplateEngine {
             edit_url: None,
             markdown_url: None,
             has_search: self.outputs.contains(&SiteOutput::Search),
-            has_manifest: config.pwa.enabled && self.outputs.contains(&SiteOutput::Manifest),
+            has_manifest: self.has_manifest(config),
             has_feed: config.site_url.as_ref().is_some_and(|s| !s.is_empty())
                 && self.outputs.contains(&SiteOutput::Feed),
             has_sitemap: config.site_url.as_ref().is_some_and(|s| !s.is_empty())
@@ -279,7 +303,7 @@ impl TemplateEngine {
                 .as_deref()
                 .unwrap_or(ui.updated),
             theme_css_overrides: Self::css_overrides(config),
-            custom_css_content: self.custom_css_content(config),
+            custom_css_content: self.custom_css_content.as_deref(),
             asset_css: &self.css_filename,
             asset_js: &self.js_filename,
             not_found_title: config.theme.not_found_title.as_deref().unwrap_or("404"),
@@ -354,10 +378,17 @@ impl TemplateEngine {
         if let Some(base) = &config.theme.edit_url
             && !page.route.relative_path.is_empty()
         {
+            let scope = crate::project::scope_dir(
+                config,
+                page.route.locale.as_deref(),
+                page.route.version.as_deref(),
+            )
+            .map_err(|e| NovelError::Config(e.to_string()))?;
+            let source = scope.join(&page.route.relative_path);
             ctx.edit_url = Some(format!(
                 "{}/{}",
                 base.trim_end_matches('/'),
-                page.route.relative_path
+                source.to_string_lossy().replace('\\', "/")
             ));
         }
         ctx.markdown_url = self
@@ -448,6 +479,7 @@ fn markdown_url(config: &SiteConfig, page: &PageData) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use std::fs;
+    use std::path::PathBuf;
     use std::time::{SystemTime, UNIX_EPOCH};
 
     use super::*;
@@ -539,8 +571,12 @@ mod tests {
             published_at: None,
             summary_html: None,
         };
-        let pages =
-            crate::pagination::paginate("/zh/posts/", vec![entry.clone(), entry], 1, "page", true);
+        let pages = crate::pagination::paginate(
+            "/zh/posts/",
+            [entry.clone(), entry].into_iter(),
+            Some(1),
+            &config.pagination,
+        );
         let html = engine
             .render_list("Posts".into(), &pages[0], &config, &[])
             .unwrap();

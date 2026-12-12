@@ -27,7 +27,12 @@ impl super::BuiltSite {
                 );
             }
         }
-        for (file, route) in &self.static_assets {
+        for crate::assets::StaticAsset {
+            file_path: file,
+            route,
+            ..
+        } in &self.static_assets
+        {
             if let Some(owner) = owners.insert(Path::new(route).to_path_buf(), file) {
                 anyhow::bail!("Conflicting output {route} for '{owner}' and static asset '{file}'");
             }
@@ -68,24 +73,68 @@ impl super::BuiltSite {
         let assets: HashSet<String> = self
             .static_assets
             .iter()
-            .map(|(_, path)| format!("/{path}"))
+            .map(|asset| format!("/{}", asset.route))
             .collect();
         let base = crate::util::join_base_path(&self.config.base, "/");
         let base = base.trim_end_matches('/');
         let mut missing = BTreeSet::new();
+        // Render only pages targeted by a fragment, once per validation pass.
+        // The surrounding layout can supply targets absent from the Markdown.
+        let mut anchors: std::collections::HashMap<_, _> = self
+            .pages
+            .iter()
+            .map(|page| {
+                let content_ids = ID
+                    .captures_iter(&page.content_html)
+                    .map(|caps| caps.get(1).unwrap().as_str())
+                    .collect::<HashSet<_>>();
+                (
+                    page.route.route_path.trim_end_matches('/'),
+                    (page, content_ids, None),
+                )
+            })
+            .collect();
+        static ID: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+            regex::Regex::new(r#"(?i)\sid\s*=\s*["']?([^\s"'<>]+)"#).unwrap()
+        });
         let mut check = |reference: &str, owner: &str| {
-            if !reference.starts_with('/') || reference.starts_with("//") {
+            if (!reference.starts_with('/') && !reference.starts_with('#'))
+                || reference.starts_with("//")
+            {
                 return;
             }
             let path = reference.split(['?', '#']).next().unwrap_or(reference);
+            let path = if path.is_empty() { owner } else { path };
             let decoded = percent_encoding::percent_decode_str(path).decode_utf8_lossy();
             let path = decoded.as_ref();
-            let local = path
-                .strip_prefix(base)
-                .filter(|rest| rest.is_empty() || rest.starts_with('/'))
-                .unwrap_or(path);
-            if local.is_empty()
-                || local == "/"
+            let local = if reference.starts_with('#') {
+                path
+            } else {
+                path.strip_prefix(base)
+                    .filter(|rest| rest.is_empty() || rest.starts_with('/'))
+                    .unwrap_or(path)
+            };
+            if let Some((_, fragment)) = reference.split_once('#')
+                && !fragment.is_empty()
+                && let Some((page, content_ids, cached)) =
+                    anchors.get_mut(local.trim_end_matches('/'))
+            {
+                let decoded = percent_encoding::percent_decode_str(fragment).decode_utf8_lossy();
+                if content_ids.contains(decoded.as_ref()) {
+                    return;
+                }
+                let ids = cached.get_or_insert_with(|| {
+                    let html = self.render_page(page);
+                    ID.captures_iter(html.as_deref().unwrap_or(&page.content_html))
+                        .map(|caps| caps[1].to_owned())
+                        .collect::<HashSet<_>>()
+                });
+                if !ids.contains(decoded.as_ref()) {
+                    missing.insert(format!("{owner} -> {reference}"));
+                }
+                return;
+            }
+            if ((local.is_empty() || local == "/") && self.config.i18n.is_some())
                 || routes.contains(local.trim_end_matches('/'))
                 || assets.contains(local)
             {
@@ -95,6 +144,11 @@ impl super::BuiltSite {
         };
         for page in &self.pages {
             let owner = &page.route.route_path;
+            static FRAGMENT: std::sync::LazyLock<regex::Regex> =
+                std::sync::LazyLock::new(|| regex::Regex::new(r##"\shref="(#[^"]+)""##).unwrap());
+            for caps in FRAGMENT.captures_iter(&page.content_html) {
+                check(&caps[1], owner);
+            }
             for link in crate::markdown::collect_internal_links(&page.content_html) {
                 check(&link, owner);
             }
@@ -111,13 +165,17 @@ impl super::BuiltSite {
         }
         if self.scopes.is_empty() {
             for item in &self.nav {
-                check(&item.url, "navigation");
+                if !item.url.starts_with('#') {
+                    check(&item.url, "navigation");
+                }
             }
         }
         for scope in &self.scopes {
             let owner = format!("navigation {}", scope.prefix);
             for item in &scope.nav {
-                check(&item.url, &owner);
+                if !item.url.starts_with('#') {
+                    check(&item.url, &owner);
+                }
             }
         }
         fn visit(items: &[crate::model::navigation::SidebarItem], check: &mut impl FnMut(&str)) {
@@ -132,7 +190,11 @@ impl super::BuiltSite {
             }
         }
         for (section, items) in &self.sidebar {
-            visit(items, &mut |url| check(url, section));
+            visit(items, &mut |url| {
+                if !url.starts_with('#') {
+                    check(url, section);
+                }
+            });
         }
         missing.into_iter().collect()
     }
