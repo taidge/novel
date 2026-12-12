@@ -31,6 +31,9 @@ impl OutputPlugin for Export {
         assert_eq!(plan.owner(self.path), Some("export"));
         assert_eq!(plan.owner("assets/main.js"), Some("built-in JavaScript"));
         assert_eq!(plan.owner("index.html"), Some("index.md"));
+        if plan.owner("a.txt").is_none() {
+            return Err(std::io::Error::other("missing dependency").into());
+        }
         assert_eq!(plan.owner("a.txt"), Some("a.txt"));
         assert!(plan.contains_url_path("/"));
         assert!(!plan.contains_url_path("/.novel-output"));
@@ -86,7 +89,7 @@ fn checking_and_failed_writes_do_not_signal_publication() {
     let docs = root.path().join("docs");
     fs::create_dir(&docs).unwrap();
     fs::write(docs.join("index.md"), "[Export](/data/file.txt)").unwrap();
-    fs::write(docs.join("a.txt"), "a").unwrap();
+
     let published = Arc::new(AtomicUsize::new(0));
     let count = published.clone();
     let mut builder = DirNovel::new(&docs).plugin(move || Export {
@@ -94,6 +97,14 @@ fn checking_and_failed_writes_do_not_signal_publication() {
         published: count.clone(),
     });
     builder.config_mut().markdown.check_dead_links = true;
+    let error = builder.build().err().unwrap();
+    assert!(
+        matches!(error.downcast_ref::<novel_core::error::NovelError>(),
+        Some(novel_core::error::NovelError::Plugin {
+            stage: novel_core::plugin::PluginStage::Manifest, plugin, ..
+        }) if plugin=="export")
+    );
+    fs::write(docs.join("a.txt"), "a").unwrap();
     let site = builder.build().unwrap();
     site.check_output().unwrap();
     assert!(site.write_to(&docs).is_err());
