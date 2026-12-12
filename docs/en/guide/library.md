@@ -243,3 +243,32 @@ site.write_to("dist")?;
 let html = site.render_page(page)?;
 ```
 :::
+
+## Editing navigation in place
+
+On the development branch, implement `NavigationHook` and return `Some(self)` from `Plugin::navigation`. Novel passes both mutable trees to each registered hook in order, once per scope, before adding URL prefixes. `NavigationInputs` provides read-only access to the pages, configuration and project root. Register this example with `.plugin(|| Alphabetical)`.
+
+```rust
+use std::collections::HashMap;
+use novel_core::model::navigation::{NavItem, SidebarItem};
+use novel_core::plugin::{NavigationHook, NavigationInputs, Plugin};
+
+struct Alphabetical;
+
+impl Plugin for Alphabetical {
+    fn name(&self) -> &str { "alphabetical" }
+    fn navigation(&self) -> Option<&dyn NavigationHook> { Some(self) }
+}
+
+impl NavigationHook for Alphabetical {
+    fn transform(
+        &self,
+        _input: &NavigationInputs<'_>,
+        nav: &mut Vec<NavItem>,
+        _sidebar: &mut HashMap<String, Vec<SidebarItem>>,
+    ) -> anyhow::Result<()> {
+        nav.sort_by(|a, b| a.text.cmp(&b.text));
+        Ok(())
+    }
+}
+```
