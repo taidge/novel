@@ -12,6 +12,7 @@ fn theme_exposes_only_enabled_outputs_and_visible_regions() {
         "---\nnavbar: false\nsidebar: false\noutline: false\n---\n\n# Page\n\n## Section",
     )
     .unwrap();
+    std::fs::write(docs.join("mobile.md"), "---\nnavbar: false\n---\n# Mobile").unwrap();
     let mut builder = DirNovel::new(&docs).site_url("https://example.org");
     builder.config_mut().pwa.enabled = true;
     let minimal = builder.build().unwrap();
@@ -31,6 +32,10 @@ fn theme_exposes_only_enabled_outputs_and_visible_regions() {
         assert!(!without.contains(resource), "{resource}");
         assert!(with.contains(resource), "{resource}");
     }
+    let mobile = render(&full, "/mobile");
+    assert!(mobile.contains("class=\"sidebar-toggle\""));
+    assert!(mobile.contains("class=\"sidebar-overlay\""));
+    assert!(!mobile.contains("class=\"navbar\""));
     let plain = render(&full, "/plain");
     for region in ["class=\"navbar\"", "class=\"sidebar\"", "class=\"toc\""] {
         assert!(with.contains(region), "{region}");

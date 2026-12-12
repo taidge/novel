@@ -135,7 +135,13 @@
 
     <div class="sidebar-overlay" onclick="toggleSidebar()"></div>
     {% else %}
-    <style>:root { --navbar-height: 0px; }</style>
+    <style>:root { --navbar-height: 0px; } .sidebar-toggle { position: fixed; top: 8px; left: 8px; z-index: var(--z-navbar); background: var(--bg-primary); }</style>
+    {% if page.frontmatter.sidebar != false %}
+            <button class="sidebar-toggle" onclick="toggleSidebar()" aria-label="{{ ui.menu }}" aria-expanded="false">
+                <svg width="20" height="20" viewBox="0 0 20 20" fill="currentColor"><path d="M3 5h14a1 1 0 010 2H3a1 1 0 010-2zm0 4h14a1 1 0 010 2H3a1 1 0 010-2zm0 4h14a1 1 0 010 2H3a1 1 0 010-2z"/></svg>
+            </button>
+    <div class="sidebar-overlay" onclick="toggleSidebar()"></div>
+    {% endif %}
     {% endif %}
 
     <div class="page-container">
