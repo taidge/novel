@@ -33,7 +33,7 @@ tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync", "time"
 tokio-stream = { version = "0.1", features = ["sync"] }
 
 # File system
-walkdir = "2"
+walkdir = "3"
 notify = "9"
 
 # Web server
